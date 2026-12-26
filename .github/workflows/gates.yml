@@ -52,7 +52,7 @@ jobs:
           set -euo pipefail
           if [[ -d api ]]; then
             pipx run pip-audit -r api/requirements-dev.txt
-            pipx run bandit -r api
+            pipx run bandit -r api db
           fi
           git ls-files -z -- 'package.json' '*/package.json' | while IFS= read -r -d '' manifest; do
             (cd "$(dirname "$manifest")" && npm audit --audit-level=low)
