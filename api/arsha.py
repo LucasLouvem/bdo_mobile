@@ -94,11 +94,14 @@ async def fetch_names(client: httpx.AsyncClient, lang: str) -> dict[int, str]:
 
 
 async def fetch(
-    client: httpx.AsyncClient, url: str, params: dict[str, str | int] | None = None
+    client: httpx.AsyncClient,
+    url: str,
+    params: dict[str, str | int] | None = None,
+    timeout: float | None = None,
 ) -> bytes:
     """GET com limite de tempo total e falhas convertidas em MarketError."""
     try:
-        async with asyncio.timeout(TIMEOUT_SECONDS):
+        async with asyncio.timeout(timeout or TIMEOUT_SECONDS):
             response = await client.get(url, params=params)
     except (TimeoutError, httpx.TimeoutException) as exc:
         raise MarketError(

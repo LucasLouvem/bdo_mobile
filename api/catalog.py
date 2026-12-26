@@ -17,9 +17,14 @@ ITEMS_URL = (
     "https://raw.githubusercontent.com/andreivreja/veliainn-market-resources"
     "/main/data/items_all.json"
 )
+# O GitHub costuma responder em menos de 1 s, mas às vezes a transferência trava
+# por uns 10 s. Tentar de novo cedo resolve e cabe nos 8 s das outras fontes.
+ITEMS_TIMEOUT_SECONDS = 2.5
+ITEMS_ATTEMPTS = 3
+
 TTL_SECONDS = 3600.0
 # Prazo menor quando alguma fonte falhou, para completar o catálogo logo.
-PARTIAL_TTL_SECONDS = 60.0
+PARTIAL_TTL_SECONDS = 15.0
 # Sem catálogo nenhum, o erro vale por este tempo. Evita que buscas simultâneas
 # repitam, uma a uma, as mesmas chamadas que acabaram de falhar.
 ERROR_TTL_SECONDS = 5.0
@@ -64,6 +69,7 @@ class Catalog:
     def __init__(self) -> None:
         self._lock = asyncio.Lock()
         self._entries: list[_Entry] = []
+        # Falha que deixou o catálogo vazio ou incompleto.
         self._error: MarketError | None = None
         self._refresh_at = 0.0
 
@@ -82,6 +88,9 @@ class Catalog:
                 _rank(entry, needle), entry.keys, not entry.tradable, entry.item.id
             )
         )
+        if not matches and self._error:
+            # Com o catálogo incompleto, não dá para afirmar que o item não existe.
+            raise self._error.with_traceback(None)
         return [entry.item for entry in matches]
 
     async def _load(self, client: httpx.AsyncClient) -> list[_Entry]:
@@ -90,8 +99,6 @@ class Catalog:
                 # Outra busca pode ter atualizado enquanto esta esperava.
                 if time.monotonic() >= self._refresh_at:
                     await self._refresh(client)
-        if self._error:
-            raise self._error.with_traceback(None)
         return self._entries
 
     async def _refresh(self, client: httpx.AsyncClient) -> None:
@@ -111,13 +118,11 @@ class Catalog:
             elif isinstance(result, BaseException):
                 raise result
 
-        self._error = None
-        if errors and self._entries:
+        if len(errors) == 3:
+            ttl = PARTIAL_TTL_SECONDS if self._entries else ERROR_TTL_SECONDS
+        elif errors and self._entries and not self._error:
             # O catálogo anterior está completo; o novo ficaria com lacunas.
             ttl = PARTIAL_TTL_SECONDS
-        elif len(errors) == 3:
-            self._error = errors[0]
-            ttl = ERROR_TTL_SECONDS
         else:
             names_pt, names_en = ({}, {}) if isinstance(items, MarketError) else items
             market_pt = {} if isinstance(market_pt, MarketError) else market_pt
@@ -128,13 +133,22 @@ class Catalog:
                 market_en | names_en,
                 market_pt.keys() | market_en.keys(),
             )
+            self._error = errors[0] if errors else None
             ttl = PARTIAL_TTL_SECONDS if errors else TTL_SECONDS
+        if not self._entries:
+            self._error = errors[0]
         self._refresh_at = time.monotonic() + ttl
 
 
 async def _fetch_items(client: httpx.AsyncClient) -> tuple[Names, Names]:
     """Nomes em português e inglês de todos os itens do jogo."""
-    content = await fetch(client, ITEMS_URL)
+    for attempt in range(1, ITEMS_ATTEMPTS + 1):
+        try:
+            content = await fetch(client, ITEMS_URL, timeout=ITEMS_TIMEOUT_SECONDS)
+            break
+        except MarketError as exc:
+            if exc.code != "UPSTREAM_TIMEOUT" or attempt == ITEMS_ATTEMPTS:
+                raise
     try:
         items = _items.validate_json(content).values()
     except ValidationError as exc:

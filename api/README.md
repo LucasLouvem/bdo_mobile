@@ -118,7 +118,9 @@ Comportamento da Arsha observado em 26/12/2026:
 
 ### Cache
 
-A busca guarda o catálogo em memória por 1 hora. Um lock garante uma só atualização por vez, que baixa as três listas em paralelo. Se alguma fonte falhar, a API mantém o catálogo anterior ou, na falta dele, usa as fontes que responderam, e tenta de novo após 1 minuto. Se todas falharem e não houver catálogo, devolve o erro e tenta de novo após 5 segundos.
+A busca guarda o catálogo em memória por 1 hora. Um lock garante uma só atualização por vez, que baixa as três listas em paralelo. Se alguma fonte falhar, a API mantém o catálogo anterior ou, na falta dele, usa as fontes que responderam, e tenta de novo após 15 segundos. Enquanto o catálogo estiver incompleto, uma busca sem resultado devolve o erro da fonte, e não `[]`. Sem catálogo nenhum, toda busca devolve o erro, e a nova tentativa ocorre após 5 segundos.
+
+O download de `items_all.json` às vezes trava. Por isso, ele tem até 3 tentativas de 2,5 segundos.
 
 Cada instância da API tem o próprio cache. Na Vercel, a primeira busca de uma instância nova é mais lenta. `GET /market/{id}` não usa cache, para mostrar preços atuais.
 
@@ -126,7 +128,7 @@ Cada instância da API tem o próprio cache. Na Vercel, a primeira busca de uma 
 
 - `main.get_http_client` é uma dependência do FastAPI: substitua-a em `app.dependency_overrides` por um `httpx.AsyncClient` com `MockTransport` para simular a Arsha.
 - `main.catalog` guarda o cache da busca. Substitua-o por um `catalog.Catalog()` novo para isolar um teste.
-- `arsha.TIMEOUT_SECONDS`, `catalog.TTL_SECONDS`, `catalog.PARTIAL_TTL_SECONDS` e `catalog.ERROR_TTL_SECONDS` são lidos a cada chamada e podem ser reduzidos.
+- `arsha.TIMEOUT_SECONDS`, `catalog.ITEMS_TIMEOUT_SECONDS`, `catalog.TTL_SECONDS`, `catalog.PARTIAL_TTL_SECONDS` e `catalog.ERROR_TTL_SECONDS` são lidos a cada chamada e podem ser reduzidos.
 
 ## Vercel
 
