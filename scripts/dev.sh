@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Uso: scripts/dev.sh setup | api | app | all | db-migrate | db-import-game | test-api | test-live
+# Uso: scripts/dev.sh setup | api | app | all | db-migrate | db-import-game | db-send-game | test-api | test-live
 # API_PORT e APP_PORT trocam as portas. LAN_IP troca o endereço usado pelo celular.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -70,7 +70,16 @@ db_import_game() {
   local recipes=${GAME_RECIPES_DIR:-} data=${GAME_DATA_DIR:-} patch=${GAME_PATCH:-}
   load_env
   export GAME_RECIPES_DIR=${recipes:-${GAME_RECIPES_DIR:-}} GAME_DATA_DIR=${data:-${GAME_DATA_DIR:-}} GAME_PATCH=${patch:-${GAME_PATCH:-}}
-  exec "$python" -B db/import_game.py
+  exec "$python" -B db/import_game.py "$@"
+}
+
+# O destino vem só do ambiente de quem chama, nunca do .env, que é do dia a dia.
+db_send_game() {
+  require_venv
+  local target=${GAME_SEND_DATABASE_URL:-}
+  load_env
+  export GAME_SEND_DATABASE_URL=$target
+  exec "$python" -B db/send_game.py "$@"
 }
 
 # Tudo simulado: a suíte falha se tentar acessar a rede. Do .env, só usa o banco de teste.
@@ -111,8 +120,9 @@ case ${1:-} in
   app) run_app ;;
   all) run_all ;;
   db-migrate) db_migrate ;;
-  db-import-game) db_import_game ;;
+  db-import-game) db_import_game "${@:2}" ;;
+  db-send-game) db_send_game "${@:2}" ;;
   test-api) test_api ;;
   test-live) test_live ;;
-  *) fail "use setup, api, app, all, db-migrate, db-import-game, test-api ou test-live." ;;
+  *) fail "use setup, api, app, all, db-migrate, db-import-game, db-send-game, test-api ou test-live." ;;
 esac

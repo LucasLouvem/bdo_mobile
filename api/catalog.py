@@ -126,6 +126,11 @@ class Catalog:
             await _finished(load, self._loading_since + SHEET_WAIT_SECONDS - monotonic())
         return self._entries
 
+    @property
+    def complete(self) -> bool:
+        """Se nenhuma fonte falta. Sem isso, uma resposta pode sair com menos do que deveria."""
+        return bool(self._entries) and not self._error
+
     def start_loading(self) -> asyncio.Task[None] | None:
         """Inicia a carga, se for hora, ou devolve a que está em andamento."""
         if monotonic() < self._refresh_at:

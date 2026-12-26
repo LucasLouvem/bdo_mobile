@@ -16,7 +16,8 @@ if str(ROOT / "db") not in sys.path:
     sys.path.insert(0, str(ROOT / "db"))
 from import_game import ImportFailed, clean_text, local_url, read_rows
 
-TABLES = ("game_items", "game_recipes", "game_npcs", "game_nodes", "game_import")
+TABLES = ("game_items", "game_recipes", "game_npcs", "game_nodes", "game_images", "game_previous", "game_import")
+READ_BY_API = ("game_items", "game_recipes", "game_npcs", "game_nodes", "game_images", "game_import")
 
 
 def item(item_id, name, **fields):
@@ -213,7 +214,7 @@ class ImportTests(CommandCase):
         sql(f"TRUNCATE {', '.join(TABLES)}")
 
     def content(self):
-        return {table: [tuple(row.values()) for row in sql(f"SELECT * FROM {table} ORDER BY 1")] for table in TABLES[:-1]}
+        return {table: [tuple(row.values()) for row in sql(f"SELECT * FROM {table} ORDER BY 1")] for table in TABLES[:-2]}
 
     def imported(self, **options):
         result = self.run_import(**options)
@@ -303,6 +304,7 @@ class ImportTests(CommandCase):
 
     def test_api_role_only_reads(self):
         self.imported()
+        sql("INSERT INTO game_images VALUES ('x', '')")
 
         async def run(query):
             connection = await asyncpg.connect(f"{URL}?role=bdo_api", timeout=5)
@@ -311,7 +313,7 @@ class ImportTests(CommandCase):
             finally:
                 await connection.close()
 
-        for table in TABLES:
+        for table in READ_BY_API:
             with self.subTest(table):
                 self.assertTrue(asyncio.run(run(f"SELECT * FROM {table}")))
                 for query in (f"DELETE FROM {table}", f"TRUNCATE {table}", f"INSERT INTO {table} DEFAULT VALUES"):

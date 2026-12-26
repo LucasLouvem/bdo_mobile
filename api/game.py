@@ -1,10 +1,13 @@
 """Dados do jogo, importados para o nosso banco. É a fonte de tudo que não é preço."""
 
+import gzip
+import json
 import logging
-from collections.abc import Awaitable, Callable
+import zlib
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import date
-from pathlib import Path
-from typing import NamedTuple
+from itertools import accumulate
+from typing import Any, NamedTuple
 
 import asyncpg
 from pydantic import BaseModel, Json
@@ -16,7 +19,7 @@ from store import Store
 logger = logging.getLogger("bdo_api")
 
 TIMEOUT_SECONDS = 3.0
-# São uns 76 mil nomes de uma vez, e só a cada importação.
+# Meio megabyte de uma vez, e só a cada importação.
 NAMES_TIMEOUT_SECONDS = 15.0
 
 # Categorias do jogo, no singular usado na ficha. As demais ficam como estão.
@@ -112,12 +115,17 @@ class GameSources(BaseModel):
     vendors: list[str] = []
 
 
+class Image(NamedTuple):
+    hash: str
+    # Nulo quando quem pediu já a tem.
+    content: bytes | None
+
+
 class Game:
     """Toda leitura falha com `GameDataUnavailable` sem banco ou sem importação."""
 
-    def __init__(self, store: Store, icons: Path | None = None) -> None:
+    def __init__(self, store: Store) -> None:
         self._store = store
-        self.icons = icons
         self._names: dict[int, GameName] = {}
         self._names_from: object = None
 
@@ -127,11 +135,7 @@ class Game:
         async def query(connection: asyncpg.Connection) -> dict[int, GameName]:
             imported_at = await connection.fetchval("SELECT imported_at FROM game_import")
             if imported_at != self._names_from:
-                rows = await connection.fetch(
-                    "SELECT id, name, icon, category, market_category FROM game_items "
-                    "WHERE name IS NOT NULL AND NOT internal"
-                )
-                self._names = {row["id"]: self._name(row) for row in rows}
+                self._names = _unpack_names(await connection.fetchval("SELECT names FROM game_import"))
                 self._names_from = imported_at
             return self._names
 
@@ -146,7 +150,7 @@ class Game:
             )
 
         return {
-            row["id"]: GameItem.model_validate({**row, **self._name(row)._asdict()})
+            row["id"]: GameItem.model_validate({**row, **_name(row)._asdict()})
             for row in await self._read(query)
         }
 
@@ -188,11 +192,17 @@ class Game:
 
         return await self._read(query)
 
-    async def icon(self, item_id: int) -> str | None:
-        """Caminho da imagem dentro da pasta `icons`."""
+    async def image(self, item_id: int, known: str | None) -> Image | None:
+        """A imagem do item. Com `known`, a que quem pediu já tem, o conteúdo só vem se mudou."""
 
-        async def query(connection: asyncpg.Connection) -> str | None:
-            return await connection.fetchval("SELECT icon FROM game_items WHERE id = $1", item_id)
+        async def query(connection: asyncpg.Connection) -> Image | None:
+            row = await connection.fetchrow(
+                "SELECT hash, CASE WHEN hash IS DISTINCT FROM $2 THEN content END AS content "
+                "FROM game_items JOIN game_images ON hash = image WHERE id = $1",
+                item_id,
+                known,
+            )
+            return Image(*row) if row else None
 
         return await self._read(query)
 
@@ -205,11 +215,11 @@ class Game:
             cited |= {recipe.output_id for recipe in recipes}
             cited |= {recipe.byproduct_of for recipe in recipes if recipe.byproduct_of}
             rows = await connection.fetch(
-                "SELECT id, name, icon, category, market_category FROM game_items "
+                "SELECT id, name, image, category, market_category FROM game_items "
                 "WHERE id = ANY($1::int[])",
                 list(cited),
             )
-            return GameRecipes(recipes, {row["id"]: self._name(row) for row in rows})
+            return GameRecipes(recipes, {row["id"]: _name(row) for row in rows})
 
         return await self._read(query)
 
@@ -226,18 +236,35 @@ class Game:
 
         try:
             return await self._store.run(checked, timeout)
-        except (OSError, LookupError, ValueError, TimeoutError, asyncpg.PostgresError,
-                asyncpg.InterfaceError) as exc:
+        except (OSError, LookupError, ValueError, TypeError, EOFError, TimeoutError, zlib.error,
+                asyncpg.PostgresError, asyncpg.InterfaceError) as exc:
             # O texto do erro pode trazer partes da URL: só o tipo segue para o log.
             raise GameDataUnavailable from RuntimeError(type(exc).__name__)
 
-    def _name(self, row: asyncpg.Record) -> GameName:
-        category = row["market_category"]
-        return GameName(
-            name=row["name"],
-            iconUrl=f"/items/{row['id']}/icon" if row["icon"] and self.icons else None,
-            category=_CATEGORIES.get(category, category) or _EQUIPMENT.get(row["category"]),
-        )
+
+def image_version(image_hash: str) -> str:
+    """O pedaço do hash que vai no endereço. Só precisa mudar quando a imagem do item muda."""
+    return image_hash[:8]
+
+
+def _name(row: Mapping[str, Any]) -> GameName:
+    category = row["market_category"]
+    image = row["image"]
+    return GameName(
+        name=row["name"],
+        iconUrl=f"/items/{row['id']}/icon?v={image_version(image)}" if image else None,
+        category=_CATEGORIES.get(category, category) or _EQUIPMENT.get(row["category"]),
+    )
+
+
+def _unpack_names(packed: bytes | None) -> dict[int, GameName]:
+    """O registro que db/import_game.py prepara: uma lista por coluna, com a diferença entre os IDs."""
+    if not packed:
+        raise LookupError
+    columns = json.loads(gzip.decompress(packed))
+    columns["id"] = list(accumulate(columns["id"]))
+    names = [dict(zip(columns, values, strict=True)) for values in zip(*columns.values(), strict=True)]
+    return {row["id"]: _name(row) for row in names}
 
 
 def _distinct(names) -> list[str]:

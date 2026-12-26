@@ -2,7 +2,6 @@
 
 import os
 import re
-from pathlib import Path
 
 _ORIGIN = re.compile(r"https?://[a-z0-9.-]+(:\d{1,5})?")
 _CACHE_SOURCES = frozenset({"arsha"})
@@ -43,8 +42,9 @@ def database_url() -> str | None:
     return os.environ.get("DATABASE_URL") or None
 
 
-def icons_folder() -> Path | None:
-    """Imagens do jogo, na pasta da extração. Sem ela, os itens ficam sem essas imagens."""
-    data = os.environ.get("GAME_DATA_DIR")
-    folder = Path(data, "icons") if data else None
-    return folder if folder and folder.is_dir() else None
+def cdn_cache() -> bool:
+    """Se a CDN da Vercel pode guardar respostas. CDN_CACHE=off desliga; sem a variável, pode."""
+    value = os.environ.get("CDN_CACHE", "on")
+    if value not in ("on", "off"):
+        raise ValueError("CDN_CACHE: use on ou off.")
+    return value == "on"

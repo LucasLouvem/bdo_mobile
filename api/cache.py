@@ -72,6 +72,11 @@ class Cache:
         await self._store.write(self._source, resource, content)
         return self._keep(resource, record, self._ttl)
 
+    def remaining(self, resource: str) -> float:
+        """Por quantos segundos o registro em memória ainda vale."""
+        entry = self._entries.get(resource)
+        return max(entry.expires_at - monotonic(), 0) if entry else 0
+
     def _keep[T](self, resource: str, record: T, ttl: float) -> T:
         self._entries.pop(resource, None)
         if len(self._entries) >= self._max_records:

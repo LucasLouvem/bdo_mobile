@@ -96,7 +96,7 @@ class LocalData(unittest.TestCase):
             for label, column in (("Peso", "weight"), ("Durabilidade", "max_durability"), ("Aprimoramento", "max_enhance")):
                 shown = re.sub(r"[^\d,]", "", info["stats"].get(label, "0")).replace(",", ".")
                 self.assertAlmostEqual(float(shown), record[column] or 0, msg=label)
-            if record["icon"]:
+            if record["image"]:
                 self.assertEqual(self.ok(info["iconUrl"])[:4], b"RIFF")
 
     def test_search_in_portuguese_and_english(self):

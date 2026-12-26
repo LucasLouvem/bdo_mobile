@@ -4,7 +4,9 @@ O cache só acelera: sem ele, ou com ele fora, a API consulta a Arsha.
 """
 
 import asyncio
+import gzip
 import logging
+import zlib
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -65,11 +67,19 @@ class Store:
             )
 
         row = await self._run(source, query)
-        return row and Stored(row["content"], now() - row["fetched_at"].timestamp())
+        if not row:
+            return None
+        try:
+            content = gzip.decompress(row["content"]).decode()
+        except (OSError, EOFError, ValueError, zlib.error):
+            logger.warning("Registro ilegível no cache: %s/%s", source, resource)
+            return None
+        return Stored(content, now() - row["fetched_at"].timestamp())
 
     async def write(self, source: str, resource: str, content: str, opened: bool = True) -> None:
         """Guarda e aproveita para apagar um lote do que não é aberto há muito tempo."""
         moment = _moment()
+        packed = gzip.compress(content.encode())
 
         async def query(pool: asyncpg.Pool) -> None:
             await pool.execute(
@@ -79,7 +89,7 @@ class Store:
                 "last_opened_at = EXCLUDED.last_opened_at",
                 source,
                 resource,
-                content,
+                packed,
                 moment,
                 moment if opened else None,
             )

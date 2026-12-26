@@ -217,6 +217,16 @@ test('Busca sem tutorial',async t=>{
   await search(dagger.name)
   noTutorial()
 })
+test('Imagem servida pela API, com a versão no endereço',async t=>{
+  iconUrl='/items/694127/icon?v=0a1b2c3d'
+  marketStatus=404
+  const address='https://mock.invalid'+iconUrl
+  await mount(t)
+  await search(dagger.name)
+  assert.ok(pictures().some(image=>image.props.source.uri===address))
+  await tap(/Adaga Tuvala/)
+  assert.ok(pictures().some(image=>image.props.source.uri===address))
+})
 test('Exemplo de nome no campo',async t=>{
   await mount(t)
   assert.equal(field().props.placeholder,'Nome do item')

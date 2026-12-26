@@ -6,19 +6,18 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Annotated, Any, Literal
 
 import httpx
-from fastapi import Depends, FastAPI, Path, Query, Request
+from fastapi import Depends, FastAPI, Header, Path, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, Response
-from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 from starlette.middleware.base import RequestResponseEndpoint
 
 from arsha import TIMEOUT_SECONDS, MarketItem
 from catalog import Catalog
-from config import allowed_origins, cache_sources, database_url, icons_folder
+from config import allowed_origins, cache_sources, cdn_cache, database_url
 from errors import (
     HTTP_ERRORS,
     INVALID_PARAMETERS,
@@ -30,7 +29,8 @@ from errors import (
     InternalError,
     InvalidRequest,
 )
-from game import Game
+from game import Game, image_version
+from http_cache import GAME, LISTS, VERSIONED, CacheHeaders, HttpCache, price
 from items import ItemDetails, ItemInfo, ItemVersions
 from listing import ALL, CATEGORIES, Category, Listing, Page
 from names import SearchItem
@@ -55,17 +55,16 @@ def open_http_client() -> AbstractAsyncContextManager[httpx.AsyncClient]:
 
 store = Store(database_url(), cache_sources())
 listing = Listing(store)
-game = Game(store, icons_folder())
+game = Game(store)
 catalog = Catalog(listing, game, open_http_client)
 item_details = ItemDetails(catalog, game)
 item_recipes = Recipes(catalog, game)
 item_sources = Sources(game)
 prices = Prices(store)
+http_cache = HttpCache(cdn_cache())
 
 # Presente na busca quando podem faltar itens, porque uma fonte falhou ou demora.
 INCOMPLETE_HEADER = "X-Search-Incomplete"
-# As imagens só mudam com uma nova extração do jogo.
-ICON_CACHE = "public, max-age=86400"
 
 
 ItemId = Annotated[int, Path(ge=1, le=MAX_ITEM_ID)]
@@ -113,6 +112,7 @@ app.add_middleware(
     allow_methods=["GET"],
     expose_headers=[INCOMPLETE_HEADER],
 )
+app.add_middleware(CacheHeaders)
 
 
 @app.exception_handler(ApiError)
@@ -161,30 +161,38 @@ async def search(
     items, incomplete = await catalog.search(q)
     if incomplete:
         response.headers[INCOMPLETE_HEADER] = "true"
+    else:
+        http_cache.allow(response, LISTS)
     return items
 
 
 @app.get("/categories")
-async def categories() -> list[Category]:
+async def categories(response: Response) -> list[Category]:
     """Categorias da tela inicial, na ordem de exibição."""
+    http_cache.allow(response, GAME)
     return CATEGORIES
 
 
 @app.get("/browse", responses=error_models(422, 502, 503, 504))
 async def browse(
+    response: Response,
     client: Annotated[httpx.AsyncClient, Depends(get_http_client)],
     category: str = ALL,
     sub: str | None = None,
     offset: Annotated[int, Query(ge=0, le=MAX_ITEM_ID)] = 0,
 ) -> Page:
     """Itens do mercado em uma categoria, dos mais vendidos aos menos vendidos."""
-    return await listing.browse(client, category, sub, offset)
+    page, complete = await listing.browse(client, category, sub, offset)
+    http_cache.allow(response, LISTS if complete else None)
+    return page
 
 
 @app.get("/items/{id}", responses=error_models(404, 422, 502, 503, 504))
-async def item(id: ItemId) -> ItemInfo:
+async def item(id: ItemId, response: Response) -> ItemInfo:
     """Ficha do item, negociável ou não. Não traz preços."""
-    return await item_details.get(id)
+    info, complete = await item_details.get(id)
+    http_cache.allow(response, GAME if complete else None)
+    return info
 
 
 @app.get(
@@ -192,61 +200,82 @@ async def item(id: ItemId) -> ItemInfo:
     response_class=Response,
     responses={200: {"content": {"image/webp": {}}}, **error_models(404, 422, 503)},
 )
-async def icon(id: ItemId, request: Request) -> Response:
-    """Imagem do item, tirada dos arquivos do jogo."""
-    path = await game.icon(id) if game.icons else None
-    if not path:
+async def icon(
+    id: ItemId,
+    v: Annotated[str | None, Query(max_length=64)] = None,
+    if_none_match: Annotated[str | None, Header()] = None,
+) -> Response:
+    """Imagem do item. O endereço da ficha traz a versão em `v` e pode ser guardado para sempre."""
+    known = (if_none_match or "").removeprefix("W/").strip('"')
+    image = await game.image(id, known or None)
+    if not image:
         raise IconNotFound
-    try:
-        # Recusa o que sair da pasta e responde 304 a quem já tem a imagem.
-        response = await StaticFiles(directory=game.icons).get_response(path, request.scope)
-    except HTTPException as exc:
-        raise IconNotFound from exc
-    response.headers["Cache-Control"] = ICON_CACHE
+    response = (
+        Response(status_code=304)
+        if image.content is None
+        else Response(image.content, media_type="image/webp")
+    )
+    response.headers["ETag"] = f'"{image.hash}"'
+    http_cache.allow(response, VERSIONED if v == image_version(image.hash) else GAME)
     return response
 
 
 @app.get("/items/{id}/recipes", responses=error_models(404, 422, 503))
-async def recipes(id: ItemId) -> list[Recipe]:
+async def recipes(id: ItemId, response: Response) -> list[Recipe]:
     """Formas de fabricar o item. Lista vazia só quando o jogo não tem nenhuma."""
-    return await item_recipes.get(id)
+    found = await item_recipes.get(id)
+    http_cache.allow(response, GAME if catalog.complete else None)
+    return found
 
 
 @app.get("/items/{id}/byproducts", responses=error_models(404, 422, 503))
-async def byproducts(id: ItemId) -> list[ItemRef]:
+async def byproducts(id: ItemId, response: Response) -> list[ItemRef]:
     """Itens que podem sair como subproduto ao fabricar este."""
-    return await item_recipes.byproducts(id)
+    found = await item_recipes.byproducts(id)
+    http_cache.allow(response, GAME if catalog.complete else None)
+    return found
 
 
 @app.get("/items/{id}/versions", responses=error_models(404, 422, 502, 503, 504))
 async def versions(
     id: ItemId,
+    response: Response,
     offset: Annotated[int, Query(ge=0, le=MAX_ITEM_ID)] = 0,
 ) -> ItemVersions:
     """Outros registros do jogo com os mesmos nomes, em páginas."""
-    return await item_details.versions(id, offset)
+    page, complete = await item_details.versions(id, offset)
+    http_cache.allow(response, GAME if complete else None)
+    return page
 
 
 @app.get("/items/{id}/sources", responses=error_models(404, 422, 503))
-async def sources(id: ItemId) -> list[SourceGroup]:
+async def sources(id: ItemId, response: Response) -> list[SourceGroup]:
     """Onde conseguir o item sem fabricar, com o começo de cada forma."""
-    return await item_sources.get(id)
+    found = await item_sources.get(id)
+    http_cache.allow(response, GAME)
+    return found
 
 
 @app.get("/items/{id}/sources/{method}", responses=error_models(404, 422, 503))
 async def source_places(
     id: ItemId,
     method: Method,
+    response: Response,
     offset: Annotated[int, Query(ge=0, le=MAX_ITEM_ID)] = 0,
 ) -> SourcePlaces:
     """Tudo de uma forma de conseguir o item, em páginas."""
-    return await item_sources.places(id, method, offset)
+    page = await item_sources.places(id, method, offset)
+    http_cache.allow(response, GAME)
+    return page
 
 
 @app.get("/market/{id}", responses=error_models(404, 422, 502, 503, 504))
 async def market(
     id: ItemId,
+    response: Response,
     client: Annotated[httpx.AsyncClient, Depends(get_http_client)],
 ) -> MarketItem:
     """Consulta um item no mercado central da América do Sul."""
-    return await prices.get(client, id)
+    found = await prices.get(client, id)
+    http_cache.allow(response, price(prices.remaining(id)))
+    return found

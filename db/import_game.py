@@ -1,10 +1,13 @@
 """Importa os dados extraídos do jogo para o banco local. Pode ser repetido.
 
 Lê e confere tudo antes de abrir a conexão. A troca é uma transação: quem consulta vê a
-importação anterior até o fim, e uma falha no meio a mantém.
+importação anterior até o fim, e uma falha no meio a mantém. Com --compare, só mostra o que mudaria.
 """
 
+import argparse
 import asyncio
+import gzip
+import hashlib
 import json
 import os
 import re
@@ -17,6 +20,7 @@ from typing import Annotated, Any
 from urllib.parse import parse_qsl, urlsplit
 
 import asyncpg
+from game_diff import COLUMNS, read_version, report
 from pydantic import BaseModel, Field, ValidationError
 
 # Diferente da trava das migrações.
@@ -241,12 +245,12 @@ def load[T: BaseModel](folder: Path, file: str, model: type[T]) -> Iterator[T]:
 
 # Conferência e montagem das tabelas
 
-# O caminho vem da extração e a API o abre: nada além de pastas e nomes simples.
+# O caminho vem da extração: nada além de pastas e nomes simples.
 _ICON = re.compile(r"icons/((?:[\w-]+/)*[\w -]+\.webp)", re.ASCII)
 
 
-def _icons(folder: Path) -> dict[str, str]:
-    """A imagem de cada item, por urn, só quando o arquivo existe."""
+def _images(folder: Path, items: dict[int, Item]) -> tuple[dict[str, str], dict[str, bytes]]:
+    """O hash da imagem de cada item, por urn, só quando o arquivo existe, e o conteúdo de cada hash."""
     path = folder / "asset_redirects.json"
     try:
         redirects = json.loads(path.read_text(encoding="utf-8"))
@@ -258,16 +262,37 @@ def _icons(folder: Path) -> dict[str, str]:
         raise ImportFailed(f"{path.name} não é um objeto.")
     root = folder / "icons"
     files = {file.relative_to(root).as_posix() for file in root.rglob("*.webp")}
-    icons = {}
+    known = {item.urn for item in items.values()}
+    hashes: dict[str, str] = {}
+    images, contents = {}, {}
     for urn, target in redirects.items():
         if not urn.startswith("urn::item:"):
             continue
         match = _ICON.fullmatch(target) if isinstance(target, str) else None
         if not match:
             raise ImportFailed(f"{path.name}: caminho inválido em {urn}.")
-        if match[1] in files:
-            icons[urn] = match[1]
-    return icons
+        file = match[1]
+        if file not in files or urn not in known:
+            continue
+        if file not in hashes:
+            content = _read_image(root, file)
+            hashes[file] = hashlib.sha256(content).hexdigest()[:32]
+            contents[hashes[file]] = content
+        images[urn] = hashes[file]
+    return images, contents
+
+
+def _read_image(root: Path, file: str) -> bytes:
+    path = (root / file).resolve()
+    if not path.is_relative_to(root.resolve()):
+        raise ImportFailed(f"icons/{file} aponta para fora da pasta.")
+    try:
+        content = path.read_bytes()
+    except OSError as exc:
+        raise ImportFailed(f"não foi possível ler icons/{file} ({type(exc).__name__}).") from exc
+    if content[:4] != b"RIFF" or content[8:12] != b"WEBP":
+        raise ImportFailed(f"icons/{file} não é uma imagem WebP.")
+    return content
 
 
 def id_of(urn: str, kind: str, known: Iterable[int], owner: str) -> int:
@@ -297,16 +322,11 @@ def build(recipes_dir: Path, game_dir: Path) -> Tables:
     recipes = _recipes(recipes_dir, items)
     nodes, producers = _nodes(game_dir, items)
     stats = _base_stats(game_dir, items)
-    icons = _icons(game_dir)
+    images, contents = _images(game_dir, items)
     used = _used_items(recipes)
     return {
         "game_items": (
-            [
-                "id", "name", "description", "use_text", "grade", "category", "market_category",
-                "market_subcategory", "marketable", "weight", "classes", "max_durability",
-                "max_enhance", "base_stats", "effects", "gathered_from", "vendor_ids", "node_ids",
-                "icon", "internal",
-            ],
+            COLUMNS["game_items"],
             [
                 (
                     item.id, item.name or None, clean_text(item.description),
@@ -319,16 +339,14 @@ def build(recipes_dir: Path, game_dir: Path) -> Tables:
                         for urn in (item.vendors and item.vendors.urns) or []
                     ],
                     producers.get(item.id, []),
-                    icons.get(item.urn), _is_internal(item, used),
+                    images.get(item.urn), _is_internal(item, used),
                 )
                 for item in items.values()
             ],
         ),
-        "game_recipes": (
-            ["id", "output_id", "type", "station", "byproduct_of", "inputs"], recipes,
-        ),
+        "game_recipes": (COLUMNS["game_recipes"], recipes),
         "game_npcs": (
-            ["id", "name", "title", "places"],
+            COLUMNS["game_npcs"],
             [
                 (
                     npc.id, npc.name or None, (npc.title or "").strip("<>") or None,
@@ -337,8 +355,27 @@ def build(recipes_dir: Path, game_dir: Path) -> Tables:
                 for npc in npcs.values()
             ],
         ),
-        "game_nodes": (["id", "place"], nodes),
+        "game_nodes": (COLUMNS["game_nodes"], nodes),
+        "game_images": (COLUMNS["game_images"], list(contents.items())),
     }
+
+
+def pack_names(tables: Tables) -> bytes:
+    """O que a API lê ao iniciar: os nomes da busca em um registro só. Quem o lê é api/game.py."""
+    columns, rows = tables["game_items"]
+    items = [dict(zip(columns, row, strict=True)) for row in rows]
+    items = sorted((i for i in items if i["name"] and not i["internal"]), key=lambda i: i["id"])
+    ids = [item["id"] for item in items]
+    packed: dict[str, list] = {
+        # A diferença para o anterior ocupa menos que o ID.
+        "id": [item_id - before for before, item_id in zip([0, *ids], ids, strict=False)],
+        # Do hash, só o que a API usa: ele quase não comprime.
+        "image": [item["image"] and item["image"][:8] for item in items],
+        **{name: [item[name] for item in items] for name in ("name", "category", "market_category")},
+    }
+    content = json.dumps(packed, ensure_ascii=False, separators=(",", ":")).encode()
+    # Sem a hora, o mesmo conteúdo dá sempre os mesmos bytes.
+    return gzip.compress(content, 9, mtime=0)
 
 
 # A imagem dos registros de conhecimento.
@@ -467,26 +504,58 @@ def local_url(url: str | None) -> str:
     return url or ""
 
 
+async def add_images(connection: asyncpg.Connection, rows: list[Row]) -> None:
+    """Só as que faltam: são 70 MB, e quase nenhuma muda de um patch para o outro."""
+    stored = {row["hash"] for row in await connection.fetch("SELECT hash FROM game_images")}
+    missing = [row for row in rows if row[0] not in stored]
+    await connection.copy_records_to_table("game_images", columns=COLUMNS["game_images"], records=missing)
+
+
 async def replace(url: str, patch: date, tables: Tables) -> None:
+    images = tables["game_images"][1]
     connection = await asyncpg.connect(url, timeout=10)
     try:
         async with connection.transaction():
             await connection.execute("SELECT pg_advisory_xact_lock($1)", LOCK)
             for table, (columns, rows) in tables.items():
+                if table == "game_images":
+                    continue
                 # DELETE, e não TRUNCATE, que faria a API esperar até o fim. Os nomes são fixos.
                 await connection.execute(f"DELETE FROM {table}")  # nosec B608
                 await connection.copy_records_to_table(table, columns=columns, records=rows)
+            await add_images(connection, images)
+            await connection.execute(
+                "DELETE FROM game_images WHERE NOT hash = ANY($1::text[])", [row[0] for row in images]
+            )
+            # Só um envio pode ser desfeito.
+            await connection.execute("DELETE FROM game_previous")
             await connection.execute("DELETE FROM game_import")
             await connection.execute(
-                "INSERT INTO game_import (region, patch, items, recipes) VALUES ($1, $2, $3, $4)",
+                "INSERT INTO game_import (region, patch, items, recipes, names) "
+                "VALUES ($1, $2, $3, $4, $5)",
                 REGION,
                 patch,
                 len(tables["game_items"][1]),
                 len(tables["game_recipes"][1]),
+                pack_names(tables),
             )
         # Fora da transação: atualiza as estatísticas e libera o espaço das linhas antigas.
         for table in tables:
             await connection.execute(f"VACUUM ANALYZE {table}")
+    finally:
+        await connection.close()
+
+
+async def compare_with_database(url: str, patch: date, tables: Tables) -> str:
+    """O que mudaria, com a extração em tabelas temporárias, que somem no fim."""
+    connection = await asyncpg.connect(url, timeout=10)
+    try:
+        for table, (columns, rows) in tables.items():
+            await connection.execute(f"CREATE TEMP TABLE new_{table} (LIKE {table})")
+            await connection.copy_records_to_table(f"new_{table}", columns=columns, records=rows)
+        new = await read_version(connection, patch, "new_")
+        old = await read_version(connection, await connection.fetchval("SELECT patch FROM game_import"))
+        return await report(new, old, connection, connection, "new_")
     finally:
         await connection.close()
 
@@ -510,26 +579,31 @@ def patch_of(recipes_dir: Path) -> date:
         raise ImportFailed("informe o patch em GAME_PATCH, como 2026-12-24.") from None
 
 
-def run() -> str:
+def run(only_compare: bool) -> str:
     url = local_url(os.environ.get("MIGRATION_DATABASE_URL"))
     recipes_dir, game_dir = folder_from("GAME_RECIPES_DIR"), folder_from("GAME_DATA_DIR")
     patch = patch_of(recipes_dir)
     tables = build(recipes_dir, game_dir)
+    if only_compare:
+        return asyncio.run(compare_with_database(url, patch, tables))
     columns, items = tables["game_items"]
-    icons = sum(row[columns.index("icon")] is not None for row in items)
+    icons = sum(row[columns.index("image")] is not None for row in items)
     internal = sum(row[columns.index("internal")] for row in items)
     asyncio.run(replace(url, patch, tables))
     counts = [len(rows) for _, rows in tables.values()]
     return (
-        f"Importados {counts[0]} itens ({icons} com imagem; {internal} registros internos), "
+        f"Importados {counts[0]} itens ({icons} com imagem, em {counts[4]} arquivos; {internal} registros internos), "
         f"{counts[1]} receitas, "
         f"{counts[2]} NPCs e {counts[3]} nodes de produção ({REGION}, patch de {patch})."
     )
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Importa os dados do jogo para o banco local.")
+    parser.add_argument("--compare", action="store_true", help="só mostra o que mudaria")
+    options = parser.parse_args()
     try:
-        print(run())
+        print(run(options.compare))
     except ImportFailed as exc:
         sys.exit(f"Erro: {exc} Nada foi alterado.")
     except asyncpg.InvalidAuthorizationSpecificationError:

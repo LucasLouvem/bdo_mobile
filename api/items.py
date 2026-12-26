@@ -71,7 +71,8 @@ class ItemDetails:
         self._catalog = catalog
         self._game = game
 
-    async def get(self, item_id: int) -> ItemInfo:
+    async def get(self, item_id: int) -> tuple[ItemInfo, bool]:
+        """A ficha, e se ela está completa."""
         (records, error), known = await asyncio.gather(
             self._records([item_id]), self._catalog.known()
         )
@@ -81,20 +82,20 @@ class ItemDetails:
             entry = await self._catalog.find(item_id)
             if not entry:
                 raise error or ItemNotFound
-        return _to_info(item_id, record, entry)
+        return _to_info(item_id, record, entry), self._catalog.complete and not error
 
-    async def versions(self, item_id: int, offset: int) -> ItemVersions:
-        """Outros registros de mesmo nome, em páginas."""
+    async def versions(self, item_id: int, offset: int) -> tuple[ItemVersions, bool]:
+        """Outros registros de mesmo nome, em páginas, e se estão completos."""
         entry = await self._catalog.find(item_id)
         if not entry:
             # Um registro interno do jogo abre pelo link, mas não faz parte de grupo nenhum.
             if await self._game.items([item_id]):
-                return ItemVersions(total=0, versions=[])
+                return ItemVersions(total=0, versions=[]), self._catalog.complete
             raise ItemNotFound
         others = [other for other in entry.group if other != item_id]
         page = others[offset : offset + VERSIONS_PAGE_SIZE]
-        (records, _), entries = await asyncio.gather(self._records(page), self._catalog.known())
-        return ItemVersions(
+        (records, error), entries = await asyncio.gather(self._records(page), self._catalog.known())
+        versions = ItemVersions(
             total=len(others),
             versions=[
                 ItemVersion(
@@ -105,6 +106,7 @@ class ItemDetails:
                 if other in records or other in entries
             ],
         )
+        return versions, self._catalog.complete and not error
 
     async def _records(
         self, item_ids: list[int]

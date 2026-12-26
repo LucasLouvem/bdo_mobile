@@ -19,3 +19,6 @@ class Prices:
         return await self._cache.get(
             f"price/{item_id}", MarketItem, lambda: fetch_item(client, item_id)
         )
+
+    def remaining(self, item_id: int) -> float:
+        return self._cache.remaining(f"price/{item_id}")

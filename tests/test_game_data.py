@@ -1,8 +1,9 @@
 """Leitura dos dados do jogo no banco e as imagens. Tudo inventado, pelo importador de verdade."""
 
-import tempfile
+import gzip
+import json
+import shutil
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
@@ -36,13 +37,11 @@ class GameDataCase(CommandCase):
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_bytes(content)
 
-    def start(self, url=None, imported=True, game_dir=True):
+    def start(self, url=None, imported=True):
         if imported:
             result = self.run_import()
             self.assertEqual(result.returncode, 0, result.stderr)
-        self.client = start_app(
-            self, self.sources, database=url or f"{URL}?role=bdo_api", game_dir=self.game if game_dir else None,
-        )
+        self.client = start_app(self, self.sources, database=url or f"{URL}?role=bdo_api")
 
     def get(self, path, status=200, params=None, **headers):
         response = self.client.get(path, params=params, headers=headers)
@@ -224,9 +223,7 @@ class UnavailableTests(GameDataCase):
         self.start()
         sql("ALTER TABLE source_cache RENAME TO source_cache_off")
         try:
-            self.client = start_app(
-                self, self.sources, cache="arsha", database=f"{URL}?role=bdo_api", game_dir=self.game,
-            )
+            self.client = start_app(self, self.sources, cache="arsha", database=f"{URL}?role=bdo_api")
             self.assertEqual(len(self.get("/items/2/recipes").json()), 2)
             self.assertEqual(len(self.get("/items/2/recipes").json()), 2)
         finally:
@@ -234,61 +231,95 @@ class UnavailableTests(GameDataCase):
 
 
 class IconTests(GameDataCase):
+    """As imagens saem do banco: a pasta da extração só serve à importação."""
+
+    LONG = "public, max-age=31536000, immutable"
+
     def test_image_and_http_cache(self):
         self.start()
-        self.assertEqual(self.get("/items/2").json()["iconUrl"], "/items/2/icon")
-        image = self.get("/items/2/icon")
+        address = self.get("/items/2").json()["iconUrl"]
+        self.assertRegex(address, r"^/items/2/icon\?v=[0-9a-f]{8}$")
+        shutil.rmtree(self.game)
+        image = self.get(address)
         self.assertEqual((image.content, image.headers["content-type"]), (IMAGE, "image/webp"))
-        self.assertEqual(image.headers["cache-control"], "public, max-age=86400")
-        again = self.get("/items/2/icon", 304, **{"If-None-Match": image.headers["etag"]})
-        self.assertEqual(again.content, b"")
+        self.assertEqual(image.headers["cache-control"], self.LONG)
+        again = self.get(address, 304, **{"If-None-Match": image.headers["etag"]})
+        self.assertEqual((again.content, again.headers["cache-control"]), (b"", self.LONG))
+        self.get(address, 200, **{"If-None-Match": '"outra"'})
+
+    def test_address_without_the_version_is_not_kept_for_long(self):
+        self.start()
+        for address in ("/items/2/icon", "/items/2/icon?v=00000000"):
+            with self.subTest(address):
+                image = self.get(address)
+                self.assertEqual(image.content, IMAGE)
+                self.assertNotIn("immutable", image.headers["cache-control"])
+        self.get("/items/2/icon?v=" + "0" * 65, 422)
+
+    def test_new_image_has_a_new_address(self):
+        self.start()
+        before = self.get("/items/2").json()["iconUrl"]
+        self.add_icon("comida/pao 1.webp", IMAGE + b"nova")
+        self.assertEqual(self.run_import().returncode, 0)
+        after = self.get("/items/2").json()["iconUrl"]
+        self.assertNotEqual(after, before)
+        self.assertEqual(self.get(after).content, IMAGE + b"nova")
+        self.assertEqual(sql("SELECT count(*) FROM game_images")[0][0], 1, "a imagem antiga sai")
+
+    def test_items_share_the_same_image(self):
+        self.add_icon("copia.webp")
+        self.data["asset_redirects"]["urn::item:3"] = "icons/copia.webp"
+        self.start()
+        self.assertEqual(sql("SELECT count(*) FROM game_images")[0][0], 1)
+        self.assertEqual(self.get("/items/3/icon").content, IMAGE)
 
     def test_item_without_image(self):
         self.start()
         for item_id in (1, 3, 99):
             with self.subTest(item_id):
-                error = self.get(f"/items/{item_id}/icon", 404).json()
-                self.assertEqual((error["type"], error["message"]), ("ITEM_NOT_FOUND", "Este item não tem imagem."))
+                error = self.get(f"/items/{item_id}/icon", 404)
+                self.assertEqual(error.json()["message"], "Este item não tem imagem.")
+                self.assertEqual(error.headers["cache-control"], "no-store")
         self.assertIsNone(self.get("/items/1").json()["iconUrl"], "o arquivo citado não existe")
 
-    def test_without_the_folder(self):
-        self.start(game_dir=False)
-        self.get("/items/2/icon", 404)
-        self.assertTrue(self.get("/items/2").json()["iconUrl"].startswith("https://"))
-
-    def test_file_removed_after_the_import(self):
+    def test_only_by_a_valid_id(self):
         self.start()
-        (self.game / "icons/comida/pao 1.webp").unlink()
-        self.get("/items/2/icon", 404)
+        for value in ("..%2F..%2Fsegredo.webp", "comida%2Fpao%201.webp", "0", "2147483648", "2;x"):
+            with self.subTest(value):
+                self.assertIn(self.client.get(f"/items/{value}/icon").status_code, (404, 422))
 
-    def test_nothing_outside_the_folder(self):
-        self.start()
-        secret = self.game / "segredo.webp"
-        secret.write_bytes(b"segredo")
-        link = self.game / "icons/atalho.webp"
-        link.symlink_to(secret)
-        for path in ("../segredo.webp", str(secret), "atalho.webp", "comida/../../segredo.webp"):
-            with self.subTest(path):
-                sql("UPDATE game_items SET icon = $1 WHERE id = 2", path)
-                self.assertNotIn(b"segredo", self.get("/items/2/icon", 404).content)
-        for value in ("..%2F..%2Fsegredo.webp", "comida%2Fpao%201.webp"):
-            self.assertIn(self.client.get(f"/items/{value}/icon").status_code, (404, 422))
-
-    def test_import_refuses_strange_paths(self):
+    def test_import_refuses_strange_paths_and_files(self):
         for path in ("icons/../segredo.webp", "/etc/passwd", "icons/a.png", "outra/a.webp", "icons//a.webp", 5):
             with self.subTest(path):
                 self.data["asset_redirects"]["urn::item:3"] = path
                 self.refused("asset_redirects.json.*item:3")
+        secret = self.game / "segredo.webp"
+        secret.write_bytes(IMAGE)
+        (self.game / "icons/atalho.webp").symlink_to(secret)
+        self.data["asset_redirects"]["urn::item:3"] = "icons/atalho.webp"
+        self.refused("atalho.webp.*fora da pasta")
+        self.add_icon("falsa.webp", b"<svg/>")
+        self.data["asset_redirects"]["urn::item:3"] = "icons/falsa.webp"
+        self.refused("falsa.webp.*não é uma imagem")
 
 
-class FolderTests(unittest.TestCase):
-    def test_only_an_existing_folder(self):
-        from config import icons_folder
+class StartTests(GameDataCase):
+    def test_names_come_in_one_compressed_record(self):
+        self.start()
+        packed = sql("SELECT names FROM game_import")[0]["names"]
+        self.assertEqual(json.loads(gzip.decompress(packed))["name"], ["Trigo Azul", "Pão Azul", "Adaga Azul"])
+        # Sem ler a tabela de itens, a busca responde igual.
+        self.assertEqual(self.run_import().returncode, 0)
+        sql("UPDATE game_items SET name = 'Lido da tabela'")
+        self.assertEqual({row["id"] for row in self.get("/search?q=azul").json()}, {1, 2, 3})
 
-        with tempfile.TemporaryDirectory() as folder:
-            for value, expected in ((None, None), ("", None), (folder, None)):
-                with self.subTest(value), patch.dict("os.environ", {"GAME_DATA_DIR": value or ""}):
-                    self.assertEqual(icons_folder(), expected)
-            Path(folder, "icons").mkdir()
-            with patch.dict("os.environ", {"GAME_DATA_DIR": folder}):
-                self.assertEqual(icons_folder(), Path(folder, "icons"))
+    def test_unreadable_record_is_a_known_failure(self):
+        for packed in (None, b"x", gzip.compress(b"{"), gzip.compress(b"{}"), gzip.compress(b"[]" * 99)[:20]):
+            with self.subTest(packed):
+                self.assertEqual(self.run_import().returncode, 0)
+                sql("UPDATE game_import SET names = $1", packed)
+                self.start(imported=False)
+                with self.assertLogs("bdo_api", "WARNING"):
+                    search = self.get("/search?q=bread")
+                self.assertEqual([row["id"] for row in search.json()], [2])
+                self.assertEqual(search.headers["x-search-incomplete"], "true")

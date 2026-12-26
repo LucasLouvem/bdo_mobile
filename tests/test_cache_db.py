@@ -1,6 +1,7 @@
 """Cache no PostgreSQL. Usa só o bdo_test local e é pulado, com aviso, sem TEST_DATABASE_URL."""
 
 import asyncio
+import gzip
 import os
 import time
 import unittest
@@ -117,13 +118,28 @@ class ReadOrderTests(DatabaseCase):
                 self.assertTrue(self.sources.calls)
 
     def test_unreadable_row_is_ignored(self):
-        self.get("/market/6")
+        for content in (gzip.compress(b'{"old": 1}'), b"x", gzip.compress(b"[]")[:12], b""):
+            with self.subTest(content):
+                self.restart()
+                self.get("/market/6")
+                self.get("/browse")
+                sql("UPDATE source_cache SET content = $1", content)
+                self.restart()
+                self.get("/market/6")
+                self.assertEqual(self.get("/browse")["total"], 1)
+                self.assertTrue(self.calls("/item") and self.calls("/market"))
+                # Um registro ruim não é o banco fora do ar: o novo já foi guardado.
+                self.restart()
+                self.get("/market/6")
+                self.assertEqual(self.sources.calls, [])
+
+    def test_lists_are_compressed(self):
+        self.sources.arsha |= {i: (f"Trigo {i}", f"Wheat {i}") for i in range(100, 400)}
         self.get("/browse")
-        sql("UPDATE source_cache SET content = '{\"old\": 1}'")
-        self.restart()
-        self.get("/market/6")
-        self.assertEqual(self.get("/browse")["total"], 1)
-        self.assertTrue(self.calls("/item") and self.calls("/market"))
+        [row] = sql("SELECT content FROM source_cache WHERE resource = 'market/pt'")
+        content = gzip.decompress(row["content"])
+        self.assertIn(b"Trigo 399", content)
+        self.assertLess(len(row["content"]), len(content) / 4)
 
     def test_future_date_is_not_valid(self):
         self.get("/market/6")
@@ -174,7 +190,7 @@ class RetentionTests(DatabaseCase):
         import store
         old = datetime.fromtimestamp(START - 40 * DAY, UTC)
         sql(
-            "INSERT INTO source_cache SELECT 'arsha', 'price/' || n, '{}', $1, $1 "
+            "INSERT INTO source_cache (source, resource, fetched_at, last_opened_at, content) SELECT 'arsha', 'price/' || n, $1, $1, '' "
             "FROM generate_series(1000, 1000 + $2::int) n", old, store.CLEANUP_BATCH + 4,
         )
         self.get("/market/5")
@@ -270,7 +286,7 @@ class MigrationTests(DatabaseCase):
         cleanup = migration.read_text(encoding="utf-8").split(";")[0]
         sources = [f"{first}{rest}" for first, rest in (("wi", "ki"), ("ve", "lia"), ("ar", "sha"))]
         for source in sources:
-            sql("INSERT INTO source_cache VALUES ($1, 'x', '{}', now(), now())", source)
+            sql("INSERT INTO source_cache (source, resource, content, fetched_at) VALUES ($1, 'x', '', now())", source)
         sql(cleanup)
         self.assertEqual({source for source, _ in self.rows()}, {"arsha"})
 

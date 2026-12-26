@@ -30,7 +30,6 @@ class FakeGame:
         self.records = {}
         self.made = []
         self.places = {}
-        self.icons = None
         self.down = False
         # Enquanto verdadeiro, a lista de nomes não chega.
         self.stuck = False
@@ -74,6 +73,9 @@ class FakeGame:
     async def sources(self, item_id):
         self._check()
         return GameSources(**self.places.get(item_id, {})) if item_id in self.records else None
+
+    async def image(self, item_id, known):
+        self._check()
 
     def _check(self):
         if self.down:
@@ -149,9 +151,9 @@ def price(item_id, base=1, **fields):
     return {"name": "X", "id": item_id, **zeros, "basePrice": base, "priceMin": 1, "priceMax": 200, **fields}
 
 
-def start_app(test, sources, cache=None, database=None, game_dir=None):
+def start_app(test, sources, cache=None, database=None, cdn=None):
     """Aplicação real, com caches novos, ligada às fontes simuladas. Sem banco por padrão."""
-    values = {"CACHE_SOURCES": cache, "DATABASE_URL": database, "GAME_DATA_DIR": game_dir}
+    values = {"CACHE_SOURCES": cache, "DATABASE_URL": database, "CDN_CACHE": cdn}
     real = game.Game
     with (
         patch.object(sys, "path", [str(API), *sys.path]), patch.dict(os.environ),

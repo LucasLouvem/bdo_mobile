@@ -156,7 +156,8 @@ class Listing:
 
     async def browse(
         self, client: httpx.AsyncClient, category: str, sub: str | None, offset: int
-    ) -> Page:
+    ) -> tuple[Page, bool]:
+        """A página, e se ela saiu dos dois idiomas."""
         if (category, sub) not in _VALID:
             raise InvalidCategory
         pt, en = await asyncio.gather(
@@ -167,6 +168,7 @@ class Listing:
                 raise result
         if isinstance(pt, ApiError) and isinstance(en, ApiError):
             raise pt
+        complete = not isinstance(pt, ApiError) and not isinstance(en, ApiError)
         # Um idioma basta para mostrar a lista.
         pt = {} if isinstance(pt, ApiError) else pt
         en = {} if isinstance(en, ApiError) else en
@@ -175,7 +177,7 @@ class Listing:
             self._views = _build_views(pt, en)
             self._built_from = (pt, en)
         items = self._views.get((category, sub), [])
-        return Page(total=len(items), items=items[offset : offset + PAGE_SIZE])
+        return Page(total=len(items), items=items[offset : offset + PAGE_SIZE]), complete
 
 
 def _build_views(pt: _Listing, en: _Listing) -> dict[tuple[str, str | None], list[SearchItem]]:

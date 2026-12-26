@@ -21,7 +21,7 @@ python3 -m venv .venv
 | `BDO_ALLOWED_ORIGINS` | Não | Origens de navegador que podem consultar a API, separadas por vírgula |
 | `DATABASE_URL` | Não | Banco com os dados do jogo e o cache, com o usuário `bdo_api`. Sem ela, só o que vem do mercado funciona |
 | `CACHE_SOURCES` | Não | Fontes guardadas no banco. Hoje só `arsha`. Vazia, nada é guardado. Com um valor desconhecido, a API não inicia |
-| `GAME_DATA_DIR` | Não | Pasta da extração do jogo. A API usa só a subpasta `icons`, para servir as imagens. Sem ela, os itens fora do mercado ficam sem imagem |
+| `CDN_CACHE` | Não | `off` impede a CDN da Vercel de guardar respostas. Sem ela, vale `on`. Veja [Cache no navegador e na CDN](#no-navegador-e-na-cdn) |
 
 Cada origem segue o formato `https://dominio[:porta]` (ou `http://`), em minúsculas, sem barra final, caminho ou curinga. Com um valor inválido, a API não inicia. Sem a variável, nenhuma origem é liberada; o app nativo funciona do mesmo jeito.
 
@@ -73,7 +73,7 @@ Busca itens do jogo pelo nome em português ou inglês, inclusive os não negoci
 - Devolve todos os itens encontrados, sem limite: primeiro os de nome igual ao texto, depois os que começam com ele, depois os demais, em ordem alfabética. Sem resultado, devolve `[]`.
 - O nome em português é o da Arsha, igual ao do mercado. O jogo dá o nome dos itens que ela não tem. Se os dois diferem, ambos servem de termo de busca.
 - Só a Arsha tem nomes em inglês, então a busca em inglês encontra só os negociáveis. Sem o nome em um idioma, o campo repete o do outro.
-- `iconUrl` é a imagem do mercado nos negociáveis e `/items/{id}/icon` nos demais. É `null` quando o item não tem imagem.
+- `iconUrl` é a imagem do mercado nos negociáveis e `/items/{id}/icon?v={versão}` nos demais. É `null` quando o item não tem imagem.
 - Registros com os mesmos nomes, sem contar acento e caixa, formam uma linha só. O que não tem nome em inglês entra na linha se houver um único nome em inglês para aquele nome em português. `versions` diz quantos são, e `/items/{id}/versions` traz os outros.
 - Os registros internos do jogo ficam de fora: os de conhecimento e os que só têm nome e texto. Veja [Dados do jogo](#dados-do-jogo-no-banco-local). O link direto da ficha deles continua abrindo.
 - A linha usa o registro principal: o negociável; depois o que tem categoria; depois o de menor ID.
@@ -257,7 +257,7 @@ Todo erro tem este corpo, e `statusCode` repete o status HTTP. Clientes devem de
 
 ## Dados do jogo no banco local
 
-`npm run db:import-game` grava no banco local os dados extraídos do cliente do jogo. As fichas, as receitas e as formas de obtenção vêm deles.
+`npm run db:import-game` grava no banco local os dados e as imagens extraídos do cliente do jogo. As fichas, as receitas e as formas de obtenção vêm deles.
 
 1. Rode `npm run db:migrate`.
 2. No `.env`, preencha `GAME_RECIPES_DIR` (pasta com `items.json` e `recipes.json`) e `GAME_DATA_DIR` (pasta com `npcs.json`, `world.json`, `item_enhancements.json`, `asset_redirects.json` e as imagens em `icons/`). As duas ficam fora do repositório: dados, textos e imagens do jogo nunca são versionados.
@@ -265,13 +265,31 @@ Todo erro tem este corpo, e `statusCode` repete o status HTTP. Clientes devem de
 
 - Só aceita um banco em `127.0.0.1`, `::1` ou `localhost`. `bdo_api` apenas lê as tabelas `game_*`.
 - Tudo é conferido antes de gravar. A troca é uma transação: em caso de falha, a importação anterior continua valendo.
-- As imagens ficam na pasta. O banco guarda só o caminho de cada uma, tirado de `asset_redirects.json`, e só se o arquivo existir.
+- As imagens vão para `game_images`, uma linha por conteúdo, identificada pelo começo do SHA-256. Itens com a mesma imagem apontam para a mesma linha. O caminho vem de `asset_redirects.json`; só entra arquivo WebP de dentro da pasta. Depois da importação, a pasta não é mais usada.
+- `game_import.names` guarda, comprimidos, os nomes de todos os itens da busca. A API lê esse registro ao iniciar, no lugar das linhas de `game_items`.
+- `npm run db:import-game -- --compare` lê os arquivos, mostra o que mudaria no banco local e não grava.
 - Depois de importar, não é preciso reiniciar a API: as fichas mudam na hora, e a busca, em até 5 minutos.
 - `internal` marca o que não é item: o registro com a imagem de conhecimento do jogo (`_know_icon`) e o que o arquivo traz como `ghost`, só com nome e texto. Se uma receita cita um `ghost`, ele continua como item. O comando diz quantos marcou.
 - `game_import` guarda região, patch, data e totais da importação em uso.
 - Receita com `countsUnknown` fica com quantidade nula, mesmo que o arquivo traga um número. Um `recipes.json` sem nenhuma marcada é recusado: é a extração antiga, com quantidades erradas.
 - Os lugares de produção vêm dos `products` de cada node. O `gatherNodes` do item também cita nodes que produzem outra coisa.
 - As cores (`<PAColor...>`) saem dos textos. O nome de uma tecla vira `[tecla do jogo]`, e os outros marcadores são retirados, porque só o jogo sabe preenchê-los.
+
+### Envio para outro banco
+
+`npm run db:send-game` leva os dados do banco local para outro. O destino vem só de `GAME_SEND_DATABASE_URL`, informada na hora: o comando não a lê do `.env`. Fora desta máquina, ela precisa de `sslmode=require`. Os dois bancos precisam das mesmas migrações.
+
+| Opção | Efeito |
+| --- | --- |
+| nenhuma | Só compara: itens, receitas, NPCs e nodes novos, alterados e removidos, patches, imagens a enviar e tamanho do banco |
+| `--send` | Compara, pede a data do patch e grava |
+| `--restore` | Volta à versão anterior ao último envio, também com a data. Só volta uma versão |
+| `--allow-older` | Aceita um patch mais antigo que o do destino |
+| `--allow-drop` | Aceita uma queda de mais de 5% dos itens ou das receitas |
+
+- Só o que mudou é enviado, em uma transação. As consultas não esperam e veem a versão anterior até o fim. Uma falha no meio não muda nada.
+- Antes de concluir, um resumo de cada tabela do destino é comparado com o da origem.
+- O que o envio trocou fica em `game_previous`, até o envio seguinte.
 
 ## Fontes
 
@@ -311,6 +329,8 @@ Os efeitos confirmados estão em `effects.py`. Sem termo confirmado: `underwater
 
 ### Cache
 
+#### Na memória
+
 A lista do mercado, em português e inglês, fica em memória por 6 horas e serve às categorias e à busca. Se a Arsha falhar, a última lista boa continua valendo, com nova tentativa após 15 segundos. Sem lista nenhuma, `/browse` devolve o erro, e a nova tentativa ocorre após 5 segundos.
 
 A busca junta em memória os nomes do jogo e os do mercado. Uma só carga por vez os lê em paralelo. Ela é compartilhada e continua mesmo que a consulta que a iniciou termine ou desista. A cada 5 minutos a API confere se algo mudou e só então refaz o catálogo. Se uma fonte falhar, o catálogo completo anterior continua valendo; na falta dele, valem as que responderam, com nova tentativa após 15 segundos. Sem nenhuma, a busca devolve o erro, e a nova tentativa ocorre após 5 segundos.
@@ -331,7 +351,7 @@ Cada instância da API tem o próprio cache em memória. Na Vercel, a primeira b
 
 Com `CACHE_SOURCES` e `DATABASE_URL`, a leitura das listas e dos preços segue a ordem memória, banco e Arsha. Reiniciar a API não repete consultas dentro da validade, que é a mesma da memória e conta a partir da resposta da Arsha.
 
-- Tudo fica na tabela `source_cache`, criada por `npm run db:migrate`: fonte, recurso, conteúdo reduzido ao que a API usa, `fetched_at` e `last_opened_at`.
+- Tudo fica na tabela `source_cache`, criada por `npm run db:migrate`: fonte, recurso, conteúdo reduzido ao que a API usa e comprimido, `fetched_at` e `last_opened_at`.
 - Vencida, uma lista só é usada se a Arsha falhar. Preço vencido não é usado.
 - Consultar um preço renova `last_opened_at`, no máximo uma vez a cada validade. O que passa de 30 dias sem abertura é apagado aos poucos, 100 registros a cada gravação.
 - As listas têm um registro por idioma e não são apagadas.
@@ -339,6 +359,22 @@ Com `CACHE_SOURCES` e `DATABASE_URL`, a leitura das listas e dos preços segue a
 - Cada operação tem 1 segundo. Se o banco falhar, a API registra um aviso sem a URL, segue pela Arsha e só tenta o cache de novo após 30 segundos.
 
 Ao mudar o formato de um registro em `prices.py` ou `listing.py`, esvazie a tabela local com `TRUNCATE source_cache`. Sem isso, o formato antigo pode valer até vencer.
+
+#### No navegador e na CDN
+
+As respostas GET dizem por quanto tempo podem ser repetidas. `Vercel-CDN-Cache-Control` vale só para a CDN da Vercel. Os tempos estão em `http_cache.py`.
+
+| Resposta | Navegador | CDN |
+| --- | --- | --- |
+| Imagem, no endereço com a versão | 1 ano | 1 ano |
+| Ficha, receitas, subprodutos, outras versões, obtenção, categorias e imagem sem a versão | 5 min | 11 h, mais 12 h entregando a anterior enquanto busca a nova |
+| Busca e `/browse` | 1 min | 5 min, mais 5 min do mesmo modo |
+| Preço | Sempre confere | O que resta dos 60 s da API |
+| Erro, `/health` e resposta incompleta | Não guarda | Não guarda |
+
+- Uma importação nova aparece em até 1 dia, sem deploy.
+- Logo depois de a API iniciar, a ficha pode sair sem os dados da Arsha. Essa resposta é incompleta e não é guardada.
+- `CDN_CACHE=off` desliga a CDN em todas as rotas. Mudar a variável na Vercel exige um novo deploy.
 
 ## Pontos para testes
 
@@ -361,6 +397,6 @@ Ao mudar o formato de um registro em `prices.py` ou `listing.py`, esvazie a tabe
 
 O projeto deve ter `api/` como Root Directory. A Vercel detecta o FastAPI em `requirements.txt` e carrega `app` de `main.py`, sem `vercel.json`. Nenhum deploy foi feito.
 
-Os dados do jogo ainda só existem no banco local. Sem eles, lá funcionam as categorias, os preços e a busca de negociáveis.
+Dados e imagens do jogo ficam só no banco, e nada deles entra no deploy. Sem o [envio](#envio-para-outro-banco), lá funcionam as categorias, os preços e a busca de negociáveis.
 
 Para servir um cliente web, configure `BDO_ALLOWED_ORIGINS` no projeto da Vercel.
