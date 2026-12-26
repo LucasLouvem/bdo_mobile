@@ -5,6 +5,7 @@ import sys
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi.testclient import TestClient
@@ -19,6 +20,12 @@ TUVALA = {
     for i in range(101, 136)
 }
 TUVALA["136"] = {"id": 136, "locale_name": {"pt": "Elmo Tuvala", "us": "Tuvala Helmet"}}
+
+
+for dagger_id in (694127, 695127):
+    TUVALA[str(dagger_id)] = {
+        "id": dagger_id, "locale_name": {"pt": "Adaga Tuvala", "us": "Tuvala Dagger"},
+    }
 
 
 class SearchTests(unittest.TestCase):
@@ -53,8 +60,8 @@ class SearchTests(unittest.TestCase):
         self.timeout = True
         response = self.client.get("/search", params={"q": "Tuvala Helmet"})
         self.assertEqual(response.status_code, 504)
-        self.assertEqual(response.json()["error"]["code"], "UPSTREAM_TIMEOUT")
-        self.assertIn(IRON, self.search("Iron Ore"))
+        self.assertEqual(response.json()["type"], "UPSTREAM_TIMEOUT")
+        self.assert_iron("Iron Ore")
 
     def search(self, query):
         response = self.client.get("/search", params={"q": query})
@@ -62,17 +69,31 @@ class SearchTests(unittest.TestCase):
         results = response.json()
         self.assertIsInstance(results, list)
         for item in results:
-            self.assertEqual(set(item), set(IRON))
+            self.assertEqual(set(item), set(IRON) | {"iconUrl", "versions"})
+            if item["iconUrl"] is not None:
+                url = urlsplit(item["iconUrl"])
+                self.assertEqual(url.scheme, "https")
+                self.assertTrue(url.hostname)
             self.assertIs(type(item["id"]), int)
             for field in ("name", "nameEn"):
                 self.assertIsInstance(item[field], str)
         return results
 
+    def assert_iron(self, query):
+        rows = self.search(query)
+        self.assertIn(IRON, [{key: row[key] for key in IRON} for row in rows])
+
     def test_bilingual_search(self):
         for query in ("Minério de Ferro", "minerio de ferr", "MINÉRIO DE FERR",
                       "Iron Ore", "IRON OR"):
             with self.subTest(query=query):
-                self.assertIn(IRON, self.search(query))
+                self.assert_iron(query)
+
+    def test_dagger_thumbnails(self):
+        rows = self.search("Adaga Tuvala")
+        # Os dois registros de mesmo nome formam uma linha; 695127 é o completo.
+        self.assertEqual([(row["id"], row["versions"]) for row in rows], [(695127, 2)])
+        self.assertIsNotNone(rows[0]["iconUrl"])
 
     def test_no_matches(self):
         self.assertEqual(self.search("zzzinexistenteqaquatro"), [])

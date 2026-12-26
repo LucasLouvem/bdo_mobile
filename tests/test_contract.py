@@ -1,61 +1,34 @@
-"""QA-001 | Contrato HTTP externo, somente GET."""
-import json
-import os
+"""QA-001. Contrato HTTP com a Arsha simulada. A fonte real fica no npm run test:live."""
+
 import unittest
-from urllib.error import HTTPError
-from urllib.request import urlopen
 
-BASE = os.getenv("BDO_API_URL", "http://127.0.0.1:8000").rstrip("/")
-ITEM = int(os.getenv("BDO_ITEM_ID", "16001"))
+from contract import MarketContract
+from offline import Sources, start_app
 
 
-class Contract(unittest.TestCase):
-    def get(self, path, expected):
-        try:
-            response = urlopen(BASE + path, timeout=15)
-        except HTTPError as error:
-            response = error
-        with response:
-            self.assertEqual(response.url, BASE + path)
-            self.assertIn(response.status, expected)
-            self.assertEqual(response.headers.get_content_type(), "application/json")
-            body = json.load(response)
-            print(path, response.status, body)
-            return body
+def entry(item_id, sid=0, **over):
+    """Formato observado na Arsha em 26/12/2026."""
+    return {
+        "name": "Pedra Negra", "id": item_id, "sid": sid, "minEnhance": sid, "maxEnhance": sid,
+        "basePrice": 129000, "currentStock": 167772, "totalTrades": 1124439382,
+        "priceMin": 120000, "priceMax": 300000, "lastSoldPrice": 120000,
+        "lastSoldTime": 1798299556, **over,
+    }
 
-    def test_health(self):
-        self.assertEqual(self.get("/health", (200,)), {"status": "ok"})
 
-    def test_market_sa(self):
-        body = self.get(f"/market/{ITEM}", (200,))
-        self.assertEqual(body["id"], ITEM)
-        self.assertEqual(body["region"], "SA")
-        self.assertIn(type(body["name"]), (str, type(None)))
-        rows = body["enhancements"]
-        self.assertIsInstance(rows, list)
-        self.assertTrue(rows)
-        self.assertEqual(rows, sorted(rows, key=lambda row: row["sid"]))
-        for row in rows:
-            for key in ("sid", "minEnhance", "maxEnhance", "basePrice",
-                        "currentStock", "totalTrades", "priceMin", "priceMax"):
-                self.assertIs(type(row[key]), int)
-                self.assertGreaterEqual(row[key], 0)
-            self.assertLessEqual(row["minEnhance"], row["maxEnhance"])
-            self.assertLessEqual(row["priceMin"], row["priceMax"])
-            self.assertEqual(row["lastSoldAt"] is None, row["lastSoldPrice"] is None)
-            if row["lastSoldAt"] is not None:
-                self.assertIs(type(row["lastSoldPrice"]), int)
-                self.assertTrue(row["lastSoldAt"].endswith("Z"))
+class ContractTests(MarketContract, unittest.TestCase):
+    def setUp(self):
+        sources = Sources()
+        sources.prices = {
+            self.ITEM: [entry(self.ITEM, 1, lastSoldPrice=0, lastSoldTime=0), entry(self.ITEM)],
+            # A Arsha responde 200 e zeros para um ID que não existe.
+            999999999: entry(999999999, name="NONAME", basePrice=0, priceMin=0, priceMax=0,
+                             currentStock=0, totalTrades=0, lastSoldPrice=0, lastSoldTime=0),
+        }
+        self.client = start_app(self, sources)
 
-    def test_invalid(self):
-        for value in ("abc", "0", "-1", "1.5", "2147483648"):
-            with self.subTest(value=value):
-                self.check_error(value, 422, "INVALID_ITEM_ID")
-
-    def test_missing(self):
-        self.check_error("999999999", 404, "ITEM_NOT_FOUND")
-
-    def check_error(self, value, status, code):
-        error = self.get("/market/" + value, (status,))["error"]
-        self.assertEqual(error["code"], code)
-        self.assertTrue(error["message"].strip())
+    def get(self, path, status):
+        response = self.client.get(path)
+        self.assertEqual(response.status_code, status)
+        self.assertEqual(response.headers["content-type"], "application/json")
+        return response.json()

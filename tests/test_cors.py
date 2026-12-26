@@ -32,6 +32,9 @@ class CorsTests(unittest.TestCase):
         response = self.client.get("/health", headers={"Origin": ALLOWED})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers.get(ORIGIN), ALLOWED)
+        self.assertIn(
+            "X-Search-Incomplete", response.headers.get("Access-Control-Expose-Headers", "")
+        )
 
     def test_denied_origin(self):
         response = self.client.get("/health", headers={"Origin": DENIED})

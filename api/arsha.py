@@ -1,11 +1,20 @@
 """Cliente da Arsha API (mercado central, região SA)."""
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Annotated
 
 import httpx
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
+
+from errors import (
+    ItemNotTraded,
+    UpstreamInvalidResponse,
+    UpstreamNotFound,
+    UpstreamRateLimited,
+    UpstreamTimeout,
+    UpstreamUnavailable,
+)
 
 ARSHA_URL = "https://api.arsha.io/v2/sa"
 # Limite da chamada inteira. O timeout do httpx vale por fase (conexão, cada
@@ -13,14 +22,6 @@ ARSHA_URL = "https://api.arsha.io/v2/sa"
 TIMEOUT_SECONDS = 8.0
 
 NonNegativeInt = Annotated[int, Field(ge=0)]
-
-
-class MarketError(Exception):
-    def __init__(self, status: int, code: str, message: str):
-        super().__init__(message)
-        self.status = status
-        self.code = code
-        self.message = message
 
 
 class ArshaEntry(BaseModel):
@@ -40,9 +41,16 @@ class ArshaEntry(BaseModel):
     lastSoldTime: NonNegativeInt
 
 
-class ArshaName(BaseModel):
+class ArshaListing(BaseModel):
+    """Um item na lista do mercado."""
+
     id: Annotated[int, Field(ge=1)]
     name: str
+    # Sem categoria, o item continua na busca e em Outros.
+    mainCategory: int = 0
+    subCategory: int = 0
+    # Total acumulado de vendas.
+    totalTrades: int = 0
 
 
 class Enhancement(BaseModel):
@@ -67,7 +75,7 @@ class MarketItem(BaseModel):
 
 # Itens sem aprimoramento chegam como objeto; os demais, como lista.
 _payload = TypeAdapter(ArshaEntry | Annotated[list[ArshaEntry], Field(min_length=1)])
-_names = TypeAdapter(Annotated[list[ArshaName], Field(min_length=1)])
+_listing = TypeAdapter(Annotated[list[ArshaListing], Field(min_length=1)])
 
 
 async def fetch_item(client: httpx.AsyncClient, item_id: int) -> MarketItem:
@@ -79,18 +87,24 @@ async def fetch_item(client: httpx.AsyncClient, item_id: int) -> MarketItem:
             raise ValueError("ID divergente na resposta da Arsha")
         return _to_item(item_id, entries)
     except (ValidationError, ValueError, OverflowError, OSError) as exc:
-        raise invalid_response() from exc
+        raise UpstreamInvalidResponse from exc
 
 
-async def fetch_names(client: httpx.AsyncClient, lang: str) -> dict[int, str]:
-    """Nomes de todos os itens do mercado em um idioma, sem os que faltam na Arsha."""
+async def fetch_listing(client: httpx.AsyncClient, lang: str) -> dict[int, ArshaListing]:
+    """Todos os itens do mercado em um idioma, sem os que não têm nome nele."""
     content = await fetch(client, f"{ARSHA_URL}/market", {"lang": lang})
     try:
-        entries = _names.validate_json(content)
+        items = _listing.validate_json(content)
     except ValidationError as exc:
-        raise invalid_response() from exc
-    names = {entry.id: clean_name(entry.name) for entry in entries}
-    return {item_id: name for item_id, name in names.items() if name}
+        raise UpstreamInvalidResponse from exc
+    named = {}
+    for item in items:
+        if name := clean_name(item.name):
+            item.name = name
+            named[item.id] = item
+    if not named:
+        raise UpstreamInvalidResponse
+    return named
 
 
 async def fetch(
@@ -99,35 +113,23 @@ async def fetch(
     params: dict[str, str | int] | None = None,
     timeout: float | None = None,
 ) -> bytes:
-    """GET com limite de tempo total e falhas convertidas em MarketError."""
+    """GET com limite de tempo total e falhas convertidas em erros da API."""
     limit = timeout or TIMEOUT_SECONDS
     try:
         async with asyncio.timeout(limit):
             response = await client.get(url, params=params, timeout=limit)
     except (TimeoutError, httpx.TimeoutException) as exc:
-        raise MarketError(
-            504, "UPSTREAM_TIMEOUT", "O mercado demorou demais para responder."
-        ) from exc
+        raise UpstreamTimeout from exc
     except httpx.HTTPError as exc:
-        raise MarketError(
-            502, "UPSTREAM_UNAVAILABLE", "Não foi possível acessar o mercado."
-        ) from exc
+        raise UpstreamUnavailable from exc
 
     if response.status_code == 429:
-        raise MarketError(
-            503, "UPSTREAM_RATE_LIMITED", "Muitas consultas ao mercado. Aguarde um pouco."
-        )
+        raise UpstreamRateLimited
+    if response.status_code == 404:
+        raise UpstreamNotFound
     if response.status_code != 200:
-        raise MarketError(
-            502, "UPSTREAM_UNAVAILABLE", "O mercado está indisponível no momento."
-        )
+        raise UpstreamUnavailable
     return response.content
-
-
-def invalid_response() -> MarketError:
-    return MarketError(
-        502, "UPSTREAM_INVALID_RESPONSE", "O mercado enviou uma resposta inválida."
-    )
 
 
 def clean_name(name: str | None) -> str | None:
@@ -140,7 +142,7 @@ def _to_item(item_id: int, entries: list[ArshaEntry]) -> MarketItem:
     # A Arsha responde 200 também para IDs inexistentes (nome "NONAME") e itens
     # não negociáveis; nos dois casos a faixa de preço vem zerada.
     if all(entry.priceMax == 0 for entry in entries):
-        raise MarketError(404, "ITEM_NOT_FOUND", "Item não encontrado no mercado.")
+        raise ItemNotTraded
 
     return MarketItem(
         id=item_id,
@@ -151,7 +153,7 @@ def _to_item(item_id: int, entries: list[ArshaEntry]) -> MarketItem:
                 **entry.model_dump(exclude={"id", "name", "lastSoldPrice", "lastSoldTime"}),
                 lastSoldPrice=entry.lastSoldPrice or None,
                 lastSoldAt=(
-                    datetime.fromtimestamp(entry.lastSoldTime, timezone.utc)
+                    datetime.fromtimestamp(entry.lastSoldTime, UTC)
                     if entry.lastSoldTime
                     else None
                 ),

@@ -1,0 +1,134 @@
+"""Cache no PostgreSQL. Só acelera: sem ele, ou com ele fora, a API usa as fontes."""
+
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from time import monotonic, time
+
+import asyncpg
+
+logger = logging.getLogger("bdo_api")
+
+# Vale para a operação inteira, com a espera por uma conexão.
+TIMEOUT_SECONDS = 1.0
+# Depois de uma falha, as consultas seguintes não esperam pelo banco.
+RETRY_SECONDS = 30.0
+RETENTION = timedelta(days=30)
+CLEANUP_BATCH = 100
+MAX_CONNECTIONS = 5
+
+
+def now() -> float:
+    return time()
+
+
+@dataclass(frozen=True)
+class Stored:
+    content: str
+    age: float
+
+    def remaining(self, ttl: float) -> float:
+        """Quanto falta para vencer. Uma data futura não prova nada, então conta como vencida."""
+        return max(ttl - self.age, 0) if self.age >= 0 else 0
+
+
+class Store:
+    def __init__(self, url: str | None = None, sources: frozenset[str] = frozenset()) -> None:
+        self._url = url
+        self._sources = sources if url else frozenset()
+        self._pool: asyncpg.Pool | None = None
+        self._retry_at = 0.0
+        if sources and not url:
+            logger.warning("CACHE_SOURCES sem DATABASE_URL: nada será guardado no banco.")
+
+    async def read(self, source: str, resource: str, opened: bool = True) -> Stored | None:
+        """O guardado, mesmo vencido. `opened` renova a retenção."""
+
+        async def query(pool: asyncpg.Pool) -> asyncpg.Record | None:
+            if opened:
+                return await pool.fetchrow(
+                    "UPDATE source_cache SET last_opened_at = $3 "
+                    "WHERE source = $1 AND resource = $2 RETURNING content, fetched_at",
+                    source,
+                    resource,
+                    _moment(),
+                )
+            return await pool.fetchrow(
+                "SELECT content, fetched_at FROM source_cache WHERE source = $1 AND resource = $2",
+                source,
+                resource,
+            )
+
+        row = await self._run(source, query)
+        return row and Stored(row["content"], now() - row["fetched_at"].timestamp())
+
+    async def write(self, source: str, resource: str, content: str, opened: bool = True) -> None:
+        """Guarda e aproveita para apagar um lote do que não é aberto há muito tempo."""
+        moment = _moment()
+
+        async def query(pool: asyncpg.Pool) -> None:
+            await pool.execute(
+                "INSERT INTO source_cache (source, resource, content, fetched_at, last_opened_at) "
+                "VALUES ($1, $2, $3, $4, $5) ON CONFLICT (source, resource) DO UPDATE SET "
+                "content = EXCLUDED.content, fetched_at = EXCLUDED.fetched_at, "
+                "last_opened_at = EXCLUDED.last_opened_at",
+                source,
+                resource,
+                content,
+                moment,
+                moment if opened else None,
+            )
+            # Quem foi reaberto por outra consulta neste instante fica de fora.
+            await pool.execute(
+                "DELETE FROM source_cache WHERE (source, resource) IN ("
+                "SELECT source, resource FROM source_cache WHERE last_opened_at < $1 "
+                "ORDER BY last_opened_at LIMIT $2 FOR UPDATE SKIP LOCKED)",
+                moment - RETENTION,
+                CLEANUP_BATCH,
+            )
+
+        await self._run(source, query)
+
+    async def touch(self, source: str, resource: str) -> None:
+        """Registra uma abertura atendida pela memória."""
+
+        async def query(pool: asyncpg.Pool) -> None:
+            await pool.execute(
+                "UPDATE source_cache SET last_opened_at = $3 WHERE source = $1 AND resource = $2",
+                source,
+                resource,
+                _moment(),
+            )
+
+        await self._run(source, query)
+
+    def close(self) -> None:
+        if self._pool:
+            self._pool.terminate()
+            self._pool = None
+
+    async def _run[T](
+        self, source: str, query: Callable[[asyncpg.Pool], Awaitable[T]]
+    ) -> T | None:
+        if source not in self._sources or monotonic() < self._retry_at:
+            return None
+        try:
+            async with asyncio.timeout(TIMEOUT_SECONDS):
+                if not self._pool:
+                    # Sem conexão mínima, criar o pool não acessa o banco.
+                    self._pool = asyncpg.create_pool(self._url, min_size=0, max_size=MAX_CONNECTIONS)
+                return await query(await self._pool)
+        except Exception as exc:  # noqa: BLE001 - nenhuma falha do cache derruba a consulta
+            if monotonic() >= self._retry_at:
+                self._retry_at = monotonic() + RETRY_SECONDS
+                # O texto do erro pode trazer partes da URL.
+                logger.warning(
+                    "Cache no banco indisponível (%s). Usando as fontes.", type(exc).__name__
+                )
+            return None
+
+
+def _moment() -> datetime:
+    return datetime.fromtimestamp(now(), UTC)

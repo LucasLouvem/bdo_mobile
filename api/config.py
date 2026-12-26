@@ -4,6 +4,7 @@ import os
 import re
 
 _ORIGIN = re.compile(r"https?://[a-z0-9.-]+(:\d{1,5})?")
+_CACHE_SOURCES = frozenset({"arsha", "velia", "wiki"})
 
 
 def allowed_origins() -> list[str]:
@@ -20,3 +21,23 @@ def allowed_origins() -> list[str]:
                 "https://dominio[:porta], em minúsculas, sem curinga, caminho ou barra final."
             )
     return origins
+
+
+def cache_sources() -> frozenset[str]:
+    """Fontes cujos dados podem ir para o banco, separadas por vírgula em CACHE_SOURCES.
+
+    Vazia por padrão: em produção, guardar dados da Velia Inn e do BDO Database depende
+    de autorização delas.
+    """
+    raw = os.environ.get("CACHE_SOURCES", "")
+    sources = frozenset(source.strip() for source in raw.split(",") if source.strip())
+    if unknown := sources - _CACHE_SOURCES:
+        raise ValueError(
+            f"CACHE_SOURCES: fonte desconhecida {sorted(unknown)}. "
+            f"Use {', '.join(sorted(_CACHE_SOURCES))}, separadas por vírgula."
+        )
+    return sources
+
+
+def database_url() -> str | None:
+    return os.environ.get("DATABASE_URL") or None
