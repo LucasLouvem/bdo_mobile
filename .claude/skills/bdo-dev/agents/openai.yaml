@@ -1,0 +1,4 @@
+interface:
+  display_name: "Dev Claude"
+  short_description: "BDO Companion — implementação do produto e DevSec"
+  default_prompt: "Use $bdo-dev para retomar sua tarefa no BDO Companion."
