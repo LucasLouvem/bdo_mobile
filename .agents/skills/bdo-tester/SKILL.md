@@ -1,6 +1,6 @@
 ---
 name: bdo-tester
-description: Use no BDO Companion no papel de Tester Codex para autoria de testes e validação independente. Não assuma tarefas de outras funções.
+description: Use no Guia BDO no papel de Tester Codex para autoria de testes e validação independente. Não assuma tarefas de outras funções.
 ---
 # Tester Codex
 

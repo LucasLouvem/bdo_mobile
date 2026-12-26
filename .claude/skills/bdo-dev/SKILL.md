@@ -1,6 +1,6 @@
 ---
 name: bdo-dev
-description: Use no BDO Companion no papel de Dev Claude para implementação do produto e DevSec. Não assuma tarefas de outras funções.
+description: Use no Guia BDO no papel de Dev Claude para implementação do produto e DevSec. Não assuma tarefas de outras funções.
 ---
 # Dev Claude
 

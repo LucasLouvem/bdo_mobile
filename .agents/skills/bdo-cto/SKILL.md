@@ -1,6 +1,6 @@
 ---
 name: bdo-cto
-description: Use no BDO Companion no papel de CTO Codex para coordenação, infraestrutura e SecOps. Não assuma tarefas de outras funções.
+description: Use no Guia BDO no papel de CTO Codex para coordenação, infraestrutura e SecOps. Não assuma tarefas de outras funções.
 ---
 # CTO Codex
 

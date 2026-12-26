@@ -1,4 +1,4 @@
 interface:
   display_name: "CTO Codex"
-  short_description: "BDO Companion — coordenação, infraestrutura e SecOps"
-  default_prompt: "Use $bdo-cto para retomar sua tarefa no BDO Companion."
+  short_description: "Guia BDO — coordenação, infraestrutura e SecOps"
+  default_prompt: "Use $bdo-cto para retomar sua tarefa no Guia BDO."
