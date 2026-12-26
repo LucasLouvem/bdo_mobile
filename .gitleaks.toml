@@ -1,0 +1,8 @@
+[extend]
+useDefault = true
+
+[[rules]]
+id = "literal-credential"
+description = "Credencial literal em código ou configuração"
+regex = '''(?i)["']?(?:password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|database_url)["']?\s*[:=]\s*["'\x60]([^"'\x60\r\n$]{1,})["'\x60]'''
+secretGroup = 1
