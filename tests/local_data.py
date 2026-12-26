@@ -30,7 +30,7 @@ SELECT DISTINCT ON (category, pick) id FROM (
     SELECT i.id, i.category, 1 AS pick, i.id AS sort FROM game_items i
     WHERE marketable AND name IS NOT NULL AND EXISTS (SELECT FROM game_recipes WHERE output_id = i.id)
     UNION ALL
-    SELECT id, category, 2, hashint4(id) FROM game_items WHERE NOT marketable AND name IS NOT NULL
+    SELECT id, category, 2, hashint4(id) FROM game_items WHERE NOT marketable AND name IS NOT NULL AND NOT internal
 ) AS options ORDER BY category, pick, sort
 """
 
@@ -115,6 +115,18 @@ class LocalData(unittest.TestCase):
                     self.assertTrue(found & others, query)
         self.assertGreaterEqual(english, 10)
         print("\nCom nome em inglês:", english)
+
+    def test_internal_records_stay_out(self):
+        """Quem divide o nome com um item negociável não aparece com ele; os outros continuam."""
+        shared = rows(
+            "SELECT a.id, array_agg(b.id) FILTER (WHERE b.internal) AS internal FROM game_items a "
+            "JOIN game_items b ON b.name = a.name AND b.id <> a.id WHERE a.marketable "
+            "GROUP BY a.id HAVING bool_or(b.internal) ORDER BY hashint4(a.id) LIMIT 40"
+        )
+        self.assertEqual(len(shared), 40)
+        for record in shared:
+            with self.subTest(id=record["id"]):
+                self.assertFalse(self.versions(record["id"]) & set(record["internal"]))
 
     def versions(self, item_id):
         ids, offset = set(), 0

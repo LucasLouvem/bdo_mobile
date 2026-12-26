@@ -87,6 +87,9 @@ class ItemDetails:
         """Outros registros de mesmo nome, em páginas."""
         entry = await self._catalog.find(item_id)
         if not entry:
+            # Um registro interno do jogo abre pelo link, mas não faz parte de grupo nenhum.
+            if await self._game.items([item_id]):
+                return ItemVersions(total=0, versions=[])
             raise ItemNotFound
         others = [other for other in entry.group if other != item_id]
         page = others[offset : offset + VERSIONS_PAGE_SIZE]

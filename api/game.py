@@ -122,14 +122,14 @@ class Game:
         self._names_from: object = None
 
     async def names(self) -> dict[int, GameName]:
-        """Nomes de todos os itens. O mesmo objeto, enquanto a importação for a mesma."""
+        """Nomes de todos os itens, sem os registros internos. O mesmo objeto, enquanto a importação for a mesma."""
 
         async def query(connection: asyncpg.Connection) -> dict[int, GameName]:
             imported_at = await connection.fetchval("SELECT imported_at FROM game_import")
             if imported_at != self._names_from:
                 rows = await connection.fetch(
                     "SELECT id, name, icon, category, market_category FROM game_items "
-                    "WHERE name IS NOT NULL"
+                    "WHERE name IS NOT NULL AND NOT internal"
                 )
                 self._names = {row["id"]: self._name(row) for row in rows}
                 self._names_from = imported_at

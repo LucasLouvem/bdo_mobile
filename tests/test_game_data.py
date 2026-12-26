@@ -147,6 +147,41 @@ class SearchToIngredientTests(GameDataCase):
         self.assertEqual(seen[8], "Pão Azul")
 
 
+class InternalRecordTests(GameDataCase):
+    """Registros que o jogo guarda, mas que não são itens."""
+
+    def setUp(self):
+        super().setUp()
+        self.data["items"] += [
+            item(5, "Pão Azul", icon="a/00000000_know_icon.dds", description="Provê conhecimento."),
+            item(6, "Pão Azul", ghost=True),
+            item(7, "Pão Azul"),
+            item(8, "Vila Azul", icon="a/00000000_know_icon.dds"),
+        ]
+        self.start()
+
+    def test_only_real_items_are_other_versions(self):
+        self.assertEqual(self.get("/items/2").json()["versions"], 2)
+        page = self.get("/items/2/versions").json()
+        self.assertEqual((page["total"], [v["id"] for v in page["versions"]]), (1, [7]))
+
+    def test_search_leaves_them_out(self):
+        rows = {row["id"]: row["versions"] for row in self.get("/search?q=azul").json()}
+        self.assertEqual(rows, {1: 1, 2: 2, 3: 1})
+
+    def test_direct_link_still_opens(self):
+        for item_id in (5, 6, 8):
+            with self.subTest(item_id):
+                self.assertEqual(self.get(f"/items/{item_id}").json()["versions"], 1)
+                self.assertEqual(self.get(f"/items/{item_id}/versions").json(), {"total": 0, "versions": []})
+        self.get("/items/99/versions", 404)
+
+    def test_traded_item_is_never_hidden(self):
+        self.sources.arsha[6] = ("Pão Raro", "Rare Bread")
+        self.start(imported=False)
+        self.assertEqual([row["id"] for row in self.get("/search?q=rare").json()], [6])
+
+
 class UnavailableTests(GameDataCase):
     def check(self):
         with self.assertLogs("bdo_api", "WARNING") as logs:

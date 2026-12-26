@@ -238,6 +238,22 @@ class ImportTests(CommandCase):
         self.assertEqual((row["region"], str(row["patch"]), row["items"], row["recipes"]), ("SA", "2026-12-24", 4, 3))
         self.assertIsNotNone(row["imported_at"])
 
+    def test_internal_records_are_marked(self):
+        know = "New_Icon/03_ETC/00000000_Know_Icon.dds"
+        self.data["items"] += [
+            item(5, "Pão Azul", icon=know, weight=0.0001, category="SpecialGoods"),
+            item(6, "Pão Azul", ghost=True, weight=0),
+            # Sem peso nem categoria, mas o jogo não o marca: é item.
+            item(7, "Pão Azul", weight=0, icon="New_Icon/pao.dds"),
+            # Marcado, mas uma receita ainda o usa.
+            item(8, "Pão Velho", ghost=True, weight=0),
+            item(9, "Pão Salgado", ghost=True, weight=0),
+            item(10, "Farelo", ghost=True, weight=0),
+        ]
+        self.data["recipes"] += [recipe(8, (9, {"count": 1})), recipe(1, (2, {"count": 1}), byproductOf="urn::item:10")]
+        self.assertIn("2 registros internos", self.imported())
+        self.assertEqual([row["id"] for row in sql("SELECT id FROM game_items WHERE internal ORDER BY id")], [5, 6])
+
     def test_unknown_quantity_is_not_stored_as_a_number(self):
         self.imported()
         rows = sql("SELECT * FROM game_recipes ORDER BY id")

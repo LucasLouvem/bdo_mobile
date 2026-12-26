@@ -149,6 +149,9 @@ class Item(BaseModel):
     name: str | None = None
     description: str | None = None
     useText: str | None = None
+    icon: str | None = None
+    # O jogo só tem o nome e o texto do registro.
+    ghost: bool = False
     grade: Grade
     category: str | None = None
     marketCategory: str | None = None
@@ -295,13 +298,14 @@ def build(recipes_dir: Path, game_dir: Path) -> Tables:
     nodes, producers = _nodes(game_dir, items)
     stats = _base_stats(game_dir, items)
     icons = _icons(game_dir)
+    used = _used_items(recipes)
     return {
         "game_items": (
             [
                 "id", "name", "description", "use_text", "grade", "category", "market_category",
                 "market_subcategory", "marketable", "weight", "classes", "max_durability",
                 "max_enhance", "base_stats", "effects", "gathered_from", "vendor_ids", "node_ids",
-                "icon",
+                "icon", "internal",
             ],
             [
                 (
@@ -315,7 +319,7 @@ def build(recipes_dir: Path, game_dir: Path) -> Tables:
                         for urn in (item.vendors and item.vendors.urns) or []
                     ],
                     producers.get(item.id, []),
-                    icons.get(item.urn),
+                    icons.get(item.urn), _is_internal(item, used),
                 )
                 for item in items.values()
             ],
@@ -335,6 +339,23 @@ def build(recipes_dir: Path, game_dir: Path) -> Tables:
         ),
         "game_nodes": (["id", "place"], nodes),
     }
+
+
+# A imagem dos registros de conhecimento.
+_KNOWLEDGE_ICON = "_know_icon.dds"
+
+
+def _is_internal(item: Item, used: set[int]) -> bool:
+    """Se o registro não é um item. O que uma receita ainda cita continua valendo como item."""
+    knowledge = (item.icon or "").lower().endswith(_KNOWLEDGE_ICON)
+    return knowledge or (item.ghost and item.id not in used)
+
+
+def _used_items(recipes: list[Row]) -> set[int]:
+    used = set()
+    for _, output, _, _, main, inputs in recipes:
+        used |= {output, main, *(entry["id"] for entry in json.loads(inputs))}
+    return used
 
 
 def _recipes(folder: Path, items: dict[int, Item]) -> list[Row]:
@@ -496,10 +517,12 @@ def run() -> str:
     tables = build(recipes_dir, game_dir)
     columns, items = tables["game_items"]
     icons = sum(row[columns.index("icon")] is not None for row in items)
+    internal = sum(row[columns.index("internal")] for row in items)
     asyncio.run(replace(url, patch, tables))
     counts = [len(rows) for _, rows in tables.values()]
     return (
-        f"Importados {counts[0]} itens ({icons} com imagem), {counts[1]} receitas, "
+        f"Importados {counts[0]} itens ({icons} com imagem; {internal} registros internos), "
+        f"{counts[1]} receitas, "
         f"{counts[2]} NPCs e {counts[3]} nodes de produção ({REGION}, patch de {patch})."
     )
 

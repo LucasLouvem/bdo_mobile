@@ -75,6 +75,7 @@ Busca itens do jogo pelo nome em português ou inglês, inclusive os não negoci
 - Só a Arsha tem nomes em inglês, então a busca em inglês encontra só os negociáveis. Sem o nome em um idioma, o campo repete o do outro.
 - `iconUrl` é a imagem do mercado nos negociáveis e `/items/{id}/icon` nos demais. É `null` quando o item não tem imagem.
 - Registros com os mesmos nomes, sem contar acento e caixa, formam uma linha só. O que não tem nome em inglês entra na linha se houver um único nome em inglês para aquele nome em português. `versions` diz quantos são, e `/items/{id}/versions` traz os outros.
+- Os registros internos do jogo ficam de fora: os de conhecimento e os que só têm nome e texto. Veja [Dados do jogo](#dados-do-jogo-no-banco-local). O link direto da ficha deles continua abrindo.
 - A linha usa o registro principal: o negociável; depois o que tem categoria; depois o de menor ID.
 
 O cabeçalho `X-Search-Incomplete: true` avisa que podem faltar itens, porque a Arsha ou os dados do jogo falharam. Sem os dados do jogo, a busca responde só com os negociáveis, e uma busca sem resultado devolve `[]` com o cabeçalho. Ele é legível por clientes web. Veja [Cache](#cache).
@@ -266,6 +267,7 @@ Todo erro tem este corpo, e `statusCode` repete o status HTTP. Clientes devem de
 - Tudo é conferido antes de gravar. A troca é uma transação: em caso de falha, a importação anterior continua valendo.
 - As imagens ficam na pasta. O banco guarda só o caminho de cada uma, tirado de `asset_redirects.json`, e só se o arquivo existir.
 - Depois de importar, não é preciso reiniciar a API: as fichas mudam na hora, e a busca, em até 5 minutos.
+- `internal` marca o que não é item: o registro com a imagem de conhecimento do jogo (`_know_icon`) e o que o arquivo traz como `ghost`, só com nome e texto. Se uma receita cita um `ghost`, ele continua como item. O comando diz quantos marcou.
 - `game_import` guarda região, patch, data e totais da importação em uso.
 - Receita com `countsUnknown` fica com quantidade nula, mesmo que o arquivo traga um número. Um `recipes.json` sem nenhuma marcada é recusado: é a extração antiga, com quantidades erradas.
 - Os lugares de produção vêm dos `products` de cada node. O `gatherNodes` do item também cita nodes que produzem outra coisa.
