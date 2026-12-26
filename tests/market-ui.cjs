@@ -8,6 +8,18 @@ const {create, act} = require('react-test-renderer')
 global.IS_REACT_ACT_ENVIRONMENT = true
 const native = {StyleSheet:{create:x=>x}, Keyboard:{dismiss(){}}}
 for (const name of 'ActivityIndicator Pressable ScrollView Text TextInput View SafeAreaView'.split(' ')) native[name]=name
+// Renderiza todas as linhas no teste de componente, sem simular virtualização.
+native.FlatList = function FlatList({
+  data = [], renderItem, keyExtractor, ListHeaderComponent, ListEmptyComponent, ListFooterComponent
+}) {
+  const slot = part => typeof part === 'function' ? React.createElement(part) : part
+  const rows = data.map((item,index) => React.createElement(
+    React.Fragment, {key:keyExtractor?.(item,index) ?? item.id ?? index},
+    renderItem({item,index})
+  ))
+  return React.createElement('FlatList', null, slot(ListHeaderComponent),
+    rows.length ? rows : slot(ListEmptyComponent), slot(ListFooterComponent))
+}
 function load(file) {
   const source = fs.readFileSync(__dirname+'/../mobile/src/'+file,'utf8')
   const js = ts.transpileModule(source,{fileName:file,compilerOptions:{
