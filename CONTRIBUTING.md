@@ -1,6 +1,6 @@
 # Entrega com TDD
 
-1. Crie a branch a partir da main atualizada. O Tester escreve o teste de regressão ou do comportamento esperado e confirma que falha pelo motivo esperado (Red).
+1. Crie a branch a partir da main atualizada. O Tester indica apenas o que cobrir. O Dev escreve o teste de regressão ou do comportamento esperado e confirma que falha pelo motivo esperado (Red).
 2. O Dev implementa o mínimo para passar (Green). Refatora e repete a suíte. O CTO registra na PR a evidência das duas execuções com o contexto da mudança.
 3. Teste a interface no navegador antes de compartilhar o QR do Expo Go. Não inicie emuladores.
 4. Somente quando o responsável pedir para subir, envie a branch e abra ou atualize a PR para main. Aguarde test, security e secrets e confira o Preview antes do merge.
