@@ -10,13 +10,16 @@ import {
 } from 'react';
 
 import { load, LOADING, type Loadable } from './loadable';
-import { fetchCategories, type Category, type SearchItem } from './market';
+import { fetchCategories, fetchGamePatch, type Category, type SearchItem } from './market';
 
 type Session = {
   categories: Loadable<Category[]>;
   /** Só a primeira chamada consulta. */
   loadCategories: () => void;
   retryCategories: () => void;
+  /** O dia do patch dos dados do jogo. Nulo enquanto não se sabe: é só informativo. */
+  gamePatch: string | null;
+  loadGamePatch: () => void;
   /** Texto do campo de busca, o mesmo em todas as telas que o mostram. */
   query: string;
   setQuery: (text: string) => void;
@@ -42,10 +45,12 @@ export function useSession(): Session {
 /** O que as telas dividem enquanto o app está aberto. Nada é gravado. */
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [categories, setCategories] = useState<Loadable<Category[]>>(LOADING);
+  const [gamePatch, setGamePatch] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const typingRef = useRef(false);
   const requested = useRef(false);
+  const patchRequested = useRef(false);
   const searches = useRef<{ name: string }[]>([]);
   const items = useRef(new Map<number, SearchItem>());
 
@@ -59,6 +64,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     requested.current = true;
     retryCategories();
   }, [retryCategories]);
+
+  const loadGamePatch = useCallback(() => {
+    if (patchRequested.current) return;
+    patchRequested.current = true;
+    void load(fetchGamePatch()).then((patch) => {
+      if (patch.status === 'success') setGamePatch(patch.value);
+      // A próxima lista aberta tenta de novo.
+      else patchRequested.current = false;
+    });
+  }, []);
 
   const openSearch = useCallback((name: string) => {
     const search = { name };
@@ -78,6 +93,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       categories,
       loadCategories,
       retryCategories,
+      gamePatch,
+      loadGamePatch,
       query,
       setQuery,
       openSearch,
@@ -91,6 +108,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       categories,
       loadCategories,
       retryCategories,
+      gamePatch,
+      loadGamePatch,
       query,
       openSearch,
       searching,

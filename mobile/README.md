@@ -60,13 +60,20 @@ EXPO_PUBLIC_API_URL=https://endereco-da-api npm run build:web
 
 O resultado fica em `mobile/dist`, só com arquivos estáticos. O endereço da API entra no pacote durante o build: para mudá-lo, gere de novo. Sem a variável no ambiente, vale a do `.env.local`. A API precisa aceitar o endereço do site em `BDO_ALLOWED_ORIGINS`.
 
-Na Vercel, a pasta de saída é `dist`, a partir de `mobile/`, e a regra que faz link direto e recarregar funcionarem é:
+Na Vercel, o projeto tem `mobile/` como Root Directory, e `vercel.json` traz o resto:
 
-```json
-{ "rewrites": [{ "source": "/:path*", "destination": "/" }] }
-```
+- Build e pasta de saída, `dist`.
+- A regra que faz link direto e recarregar funcionarem: endereço sem arquivo devolve o `index.html`. Um arquivo que falta em `/_expo/` ou `/assets/` responde 404.
+- Cache de um ano nos arquivos com hash no nome.
+- Cabeçalhos de segurança. A CSP só permite scripts, estilos e fontes do próprio site, consultas à API e imagens da API e de `s1.pearlcdn.com`. `'unsafe-inline'` vale só para estilos, porque o React Native Web os cria na página.
 
-Arquivos existentes têm prioridade sobre a regra. Em outra hospedagem, use a equivalente: sem arquivo, devolver o `index.html`.
+O endereço da API aparece na CSP, que é um arquivo fixo. Se ele mudar, troque nos dois lugares: `vercel.json` e `EXPO_PUBLIC_API_URL`. Se forem diferentes, o navegador bloqueia todas as consultas. Pelo mesmo motivo, o Preview do site só abre a interface: a API de produção não aceita o endereço dele.
+
+O `npm run test:site` usa o `vercel.json` de verdade e reprova qualquer bloqueio da CSP. Em outra hospedagem, repita a regra e os cabeçalhos.
+
+## Gerar o app Android
+
+O endereço da API entra pelo ambiente de quem gera o APK, como no site: defina `EXPO_PUBLIC_API_URL`, em HTTPS, na máquina ou no serviço de build. Ela não é secreta. Sem ela, o app abre e avisa que o endereço falta. O repositório ainda não tem configuração de loja nem assinatura.
 
 ## Aparência
 
@@ -91,7 +98,7 @@ No site, itens e categorias são links: Ctrl, Shift, Cmd ou o botão do meio abr
 - `src/app/`: só os arquivos de rota do Expo Router. `_layout.tsx` espera a fonte e monta a pilha de telas. A tela coberta continua montada, o que preserva a posição da rolagem ao voltar.
 - `src/addresses.ts`: monta e lê os endereços.
 - `src/navigation.ts`: os caminhos entre as telas, como abrir uma ficha, voltar e fechar a busca.
-- `src/session.tsx`: o que as telas dividem: categorias, texto do campo de busca e itens já vistos.
+- `src/session.tsx`: o que as telas dividem: categorias, data dos dados do jogo, texto do campo de busca e itens já vistos.
 - `src/Home.tsx` e `src/Search.tsx`: o estado e a lista das categorias e da busca.
 - `src/ItemScreen.tsx` e `src/sheet.ts`: a tela da ficha e a carga de cada parte dela.
 - `src/NotFound.tsx`: a página não encontrada.
@@ -126,3 +133,5 @@ Registros com os mesmos nomes formam uma linha. A ficha dá acesso aos outros em
 Um `iconUrl` que começa com `/` é completado com o endereço da API. Sem imagem, ou se ela falhar, aparece um ícone padrão. Um ingrediente sem quantidade conhecida mostra “Quantidade não informada”, e o aprimoramento exigido fica ao lado do nome. Os tipos de receita usam os termos listados em [`../api/README.md`](../api/README.md#termos-em-português); um tipo desconhecido aparece como Produção. Quando um ingrediente aceita substitutos, o cartão os lista separados por “ou”, e cada um abre a própria ficha. Cartões do mesmo tipo são numerados. A receita feita em oficina mostra o nome dela no lugar do tipo.
 
 O aviso de projeto de fãs fica no fim da lista Todos e no fim de cada ficha.
+
+“Dados do jogo de DD/MM/AAAA” aparece no início, nas categorias e na fonte da ficha. A data vem da API. Se ela falhar no início, a linha não aparece, sem aviso de erro.

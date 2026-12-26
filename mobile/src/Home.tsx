@@ -5,6 +5,7 @@ import { Platform, Text, View, type FlatListInstance } from 'react-native';
 import { ALL, categoryAddress, single } from './addresses';
 import { PageHead } from './Document';
 import type { AppError } from './errors';
+import { formatDay } from './format';
 import { load, type Loadable } from './loadable';
 import {
   fetchBrowsePage,
@@ -106,9 +107,12 @@ export function CategoryScreen() {
 
 export function HomeScreen({ category = ALL, sub }: { category?: string; sub?: string }) {
   const { home, list, choose, loadMore, retry } = useHome(category, sub || null);
-  const { categories, loadCategories, retryCategories } = useSession();
+  const { categories, loadCategories, retryCategories, loadGamePatch } = useSession();
   const { openItem, openCategory } = useNavigate();
-  useEffect(() => loadCategories(), [loadCategories]);
+  useEffect(() => {
+    loadCategories();
+    loadGamePatch();
+  }, [loadCategories, loadGamePatch]);
 
   function retryAll() {
     if (categories.status === 'error') retryCategories();
@@ -196,6 +200,7 @@ function HomeHeader({
   categories: Loadable<Category[]>;
   onChoose: (category: string, sub: string | null) => void;
 }) {
+  const { gamePatch } = useSession();
   const subs =
     categories.status === 'success'
       ? (categories.value.find(({ key }) => key === home.category)?.subs ?? [])
@@ -222,6 +227,7 @@ function HomeHeader({
         />
       )}
       {home.items.length > 0 && <Text style={styles.muted}>Mais vendidos primeiro</Text>}
+      {gamePatch && <Text style={styles.note}>{`Dados do jogo de ${formatDay(gamePatch)}`}</Text>}
     </View>
   );
 }

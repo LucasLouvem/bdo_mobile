@@ -1,9 +1,11 @@
 """Banco descartável dos testes. Sem TEST_DATABASE_URL, quem depende dele é pulado."""
 
 import asyncio
+import fcntl
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -41,8 +43,24 @@ def migrate(url=URL):
     )
 
 
+def wait_for_turn():
+    """Duas suítes ao mesmo tempo apagariam as tabelas uma da outra: a segunda espera."""
+    if not _turn:
+        file = open(Path(tempfile.gettempdir()) / "bdo_test.lock", "w")  # noqa: SIM115 - solto só no fim do processo
+        try:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("Outra suíte está usando o bdo_test. Aguardando.", file=sys.stderr)
+            fcntl.flock(file, fcntl.LOCK_EX)
+        _turn.append(file)
+
+
+_turn = []
+
+
 def recreate():
     """Apaga tudo e aplica as migrações desde o começo."""
+    wait_for_turn()
     tables = [row["tablename"] for row in sql("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")]
     if tables:
         sql(f"DROP TABLE {', '.join(tables)} CASCADE")

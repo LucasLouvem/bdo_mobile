@@ -37,6 +37,7 @@ run_api() {
   load_env
   unset MIGRATION_DATABASE_URL TEST_DATABASE_URL
   export BDO_ALLOWED_ORIGINS=${BDO_ALLOWED_ORIGINS:-http://localhost:$app_port,http://127.0.0.1:$app_port,http://$(lan_ip):$app_port}
+  export API_DOCS=on
   cd api
   exec "$python" -m uvicorn main:app --reload --host 0.0.0.0 --port "$api_port"
 }

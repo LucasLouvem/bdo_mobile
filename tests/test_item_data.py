@@ -80,7 +80,7 @@ class SheetTests(OfflineCase):
             "stats": {"PA": "4–6", "PD": "4", "Precisão": "1", "Evasão": "2,5", "Peso": "5 LT",
                       "Durabilidade": "100", "Aprimoramento": "até +20"},
             "classes": ["Caçadora", "Cavaleira das Trevas", "Shai"],
-            "source": "Dados do jogo na SA, patch de 24/12/2026", "versions": 1, "hasByproducts": False,
+            "source": "Dados do jogo de 24/12/2026", "versions": 1, "hasByproducts": False,
         })
 
     def test_equipment_without_text_is_described_by_its_classes(self):

@@ -44,7 +44,16 @@ def database_url() -> str | None:
 
 def cdn_cache() -> bool:
     """Se a CDN da Vercel pode guardar respostas. CDN_CACHE=off desliga; sem a variável, pode."""
-    value = os.environ.get("CDN_CACHE", "on")
+    return _switch("CDN_CACHE", "on")
+
+
+def api_docs() -> bool:
+    """Se /docs, /redoc e /openapi.json respondem. API_DOCS=on abre; sem a variável, não."""
+    return _switch("API_DOCS", "off")
+
+
+def _switch(name: str, default: str) -> bool:
+    value = os.environ.get(name, default)
     if value not in ("on", "off"):
-        raise ValueError("CDN_CACHE: use on ou off.")
+        raise ValueError(f"{name}: use on ou off.")
     return value == "on"

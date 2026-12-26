@@ -56,7 +56,7 @@ class ReadTests(GameDataCase):
         self.assertEqual((dagger["name"], dagger["classes"], dagger["hasByproducts"]), ("Adaga Azul", ["Caçadora"], True))
         self.assertEqual(dagger["stats"], {
             "PA": "4–6", "Peso": "0,1 LT", "Durabilidade": "100", "Aprimoramento": "até +20"})
-        self.assertEqual(dagger["source"], "Dados do jogo na SA, patch de 24/12/2026")
+        self.assertEqual(dagger["source"], "Dados do jogo de 24/12/2026")
         bread = self.get("/items/2").json()
         self.assertEqual((bread["nameEn"], bread["grade"], bread["description"]), ("Blue Bread", 2, "Bom.\nEfeito"))
         self.assertEqual(bread["effects"], ["HP Máximo +5", "Duração de 1 s"])

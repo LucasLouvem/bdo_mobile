@@ -20,7 +20,7 @@ logger = logging.getLogger("bdo_api")
 
 TIMEOUT_SECONDS = 3.0
 # Meio megabyte de uma vez, e só a cada importação.
-NAMES_TIMEOUT_SECONDS = 15.0
+NAMES_TIMEOUT_SECONDS = 6.0
 
 # Categorias do jogo, no singular usado na ficha. As demais ficam como estão.
 _CATEGORIES = {
@@ -140,6 +140,12 @@ class Game:
             return self._names
 
         return await self._read(query, NAMES_TIMEOUT_SECONDS)
+
+    async def patch(self) -> date:
+        async def query(connection: asyncpg.Connection) -> date:
+            return await connection.fetchval("SELECT patch FROM game_import")
+
+        return await self._read(query)
 
     async def items(self, item_ids: list[int]) -> dict[int, GameItem]:
         async def query(connection: asyncpg.Connection) -> list[asyncpg.Record]:

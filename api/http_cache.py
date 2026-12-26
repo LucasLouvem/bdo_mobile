@@ -56,6 +56,7 @@ class CacheHeaders:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
                 headers.setdefault("Cache-Control", "no-store")
+                headers["X-Content-Type-Options"] = "nosniff"
                 # A resposta ao site traz o CORS; a do app, não. A CDN não pode trocar uma pela outra.
                 if "origin" not in headers.get("Vary", "").lower():
                     headers.add_vary_header("Origin")

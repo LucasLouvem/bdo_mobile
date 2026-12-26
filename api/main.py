@@ -3,6 +3,7 @@
 import logging
 from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from datetime import date
 from typing import Annotated, Any, Literal
 
 import httpx
@@ -17,7 +18,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 
 from arsha import TIMEOUT_SECONDS, MarketItem
 from catalog import Catalog
-from config import allowed_origins, cache_sources, cdn_cache, database_url
+from config import allowed_origins, api_docs, cache_sources, cdn_cache, database_url
 from errors import (
     HTTP_ERRORS,
     INVALID_PARAMETERS,
@@ -74,6 +75,11 @@ class Health(BaseModel):
     status: Literal["ok"] = "ok"
 
 
+class GameData(BaseModel):
+    # Dia do patch de onde os dados saíram.
+    patch: date
+
+
 def error_models(*statuses: int) -> dict[int | str, dict[str, Any]]:
     return {status: {"model": ErrorResponse} for status in statuses}
 
@@ -89,6 +95,8 @@ app = FastAPI(
     version="0.1.0",
     responses=error_models(500),
     lifespan=lifespan,
+    # As páginas de documentação dependem do esquema.
+    openapi_url="/openapi.json" if api_docs() else None,
 )
 
 
@@ -148,8 +156,16 @@ def to_api_error(exc: Exception) -> ApiError:
 
 @app.get("/health")
 async def health() -> Health:
-    """Indica que a API está no ar. Não consulta a Arsha."""
+    """Indica que a API está no ar. Não consulta a Arsha nem o banco."""
     return Health()
+
+
+@app.get("/game", responses=error_models(503))
+async def game_data(response: Response) -> GameData:
+    """A versão dos dados do jogo em uso."""
+    found = GameData(patch=await game.patch())
+    http_cache.allow(response, GAME)
+    return found
 
 
 @app.get("/search", responses=error_models(422, 502, 503, 504))

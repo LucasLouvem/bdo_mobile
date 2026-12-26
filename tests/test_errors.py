@@ -105,7 +105,7 @@ class ErrorTests(unittest.TestCase):
         self.assertIn("RuntimeError", "".join(logs.output), "a causa fica no log")
 
     def test_openapi_documents_the_format(self):
-        schema = self.client.get("/openapi.json").json()
+        schema = start_app(self, self.sources, docs="on").get("/openapi.json").json()
         self.assertNotIn("HTTPValidationError", schema["components"]["schemas"])
         error = schema["components"]["schemas"]["ErrorResponse"]
         self.assertEqual(set(error["required"]), {"type", "message", "action", "statusCode"})

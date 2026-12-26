@@ -145,7 +145,7 @@ def _to_info(item_id: int, record: GameItem | None, entry: Entry | None) -> Item
 
 
 def _source(patch: date) -> str:
-    return f"Dados do jogo na SA, patch de {patch:%d/%m/%Y}"
+    return f"Dados do jogo de {patch:%d/%m/%Y}"
 
 
 def _without_question(text: str | None) -> str | None:

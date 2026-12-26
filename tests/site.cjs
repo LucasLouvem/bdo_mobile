@@ -1,5 +1,6 @@
-// Site exportado, em um servidor estático comum e no Chrome sem janela. Sem internet: a API é simulada aqui.
-// Uso: npm --prefix mobile run test:site. Com SITE_DIR, testa uma pasta já exportada para http://127.0.0.1:8019/api.
+// Site exportado, com as regras e os cabeçalhos de mobile/vercel.json, no Chrome sem janela. Sem internet: a API é
+// simulada aqui, em outra porta, para as permissões do navegador valerem como em produção.
+// Uso: npm --prefix mobile run test:site. Com SITE_DIR, testa uma pasta já exportada para http://127.0.0.1:8020.
 const assert = require('node:assert/strict')
 const {execFileSync, spawn} = require('node:child_process')
 const fs = require('node:fs')
@@ -8,13 +9,15 @@ const os = require('node:os')
 const path = require('node:path')
 
 const PORT = 8019, SITE = `http://127.0.0.1:${PORT}`
+const API_PORT = 8020, API = `http://127.0.0.1:${API_PORT}`
+const PUBLISHED_API = 'https://guia-bdo-api.vercel.app'
 const MOBILE = path.join(__dirname, '../mobile')
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'guia-bdo-site-'))
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 // API simulada
 const WORDS = ['Minério', 'Madeira de Lei', 'Poção', 'Pedra com um nome bem comprido para quebrar a linha']
-const item = id => ({id, name: `${WORDS[id % 4]} ${id}`, nameEn: `Item ${id}`, iconUrl: null})
+const item = id => ({id, name: `${WORDS[id % 4]} ${id}`, nameEn: `Item ${id}`, iconUrl: id % 4 ? null : `/items/${id}/icon?v=0a1b2c3d`})
 const page = (from, count) => Array.from({length: count}, (_, i) => item(from + i))
 const price = {sid: 0, minEnhance: 0, maxEnhance: 0, basePrice: 1940, currentStock: 26, totalTrades: 51292,
   priceMin: 730, priceMax: 4090, lastSoldPrice: 1970, lastSoldAt: null}
@@ -22,12 +25,13 @@ let apiDown = false
 function api(url) {
   const error = (status, type) => [status, {type, message: 'Mensagem.', action: 'Ação.', statusCode: status}]
   if (apiDown) return error(502, 'UPSTREAM_UNAVAILABLE')
-  const route = url.pathname.slice(4), id = Number(route.split('/')[2])
+  const route = url.pathname, id = Number(route.split('/')[2])
   if (route === '/categories') {
     const names = ['Alquimia', 'Culinária', 'Poções', 'Materiais', 'Aprimoramento', 'Cristais', 'Equipamentos', 'Ferramentas', 'Outros']
     return [200, [{key: 'todos', name: 'Todos', subs: []}, ...names.map((name, i) => (
       {key: `c${i}`, name, subs: i === 1 ? [{key: 'pratos', name: 'Pratos'}] : []}))]]
   }
+  if (route === '/game') return [200, {patch: '2026-12-24'}]
   if (route === '/browse') {
     const offset = Number(url.searchParams.get('offset'))
     if (url.searchParams.get('category') === 'nada') return error(422, 'INVALID_CATEGORY')
@@ -44,17 +48,26 @@ function api(url) {
 }
 
 const TYPES = {'.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.ico': 'image/x-icon'}
-const server = root => http.createServer((request, response) => {
-  const url = new URL(request.url, SITE)
-  if (url.pathname.startsWith('/api/')) {
-    const [status, body] = api(url)
-    response.writeHead(status, {'content-type': 'application/json'})
-    return response.end(JSON.stringify(body))
-  }
-  // A mesma regra pedida à hospedagem: sem arquivo, devolve o index.html.
-  let file = path.join(root, path.normalize(decodeURIComponent(url.pathname)))
-  if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(root, 'index.html')
-  response.writeHead(200, {'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream'})
+const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+const apiServer = () => http.createServer((request, response) => {
+  const url = new URL(request.url, API)
+  if (url.pathname.endsWith('/icon')) return response.writeHead(200, {'content-type': 'image/png'}).end(PIXEL)
+  const [status, body] = api(url)
+  response.writeHead(status, {'content-type': 'application/json', 'access-control-allow-origin': SITE})
+  response.end(JSON.stringify(body))
+})
+const config = JSON.parse(fs.readFileSync(path.join(MOBILE, 'vercel.json'), 'utf8'))
+const matches = (source, pathname) => new RegExp(`^${source}$`).test(pathname)
+/** Os cabeçalhos da publicação, com a API simulada no lugar da verdadeira. */
+const headersOf = pathname => Object.fromEntries((config.headers ?? []).filter(({source}) => matches(source, pathname))
+  .flatMap(({headers}) => headers).map(({key, value}) => [key.toLowerCase(), value.replaceAll(PUBLISHED_API, API)]))
+// Como a Vercel: primeiro o arquivo, depois a regra.
+const siteServer = root => http.createServer((request, response) => {
+  const {pathname} = new URL(request.url, SITE)
+  const find = name => { const file = path.join(root, path.normalize(decodeURIComponent(name)), name.endsWith('/') ? 'index.html' : ''); return fs.existsSync(file) && fs.statSync(file).isFile() ? file : null }
+  const file = find(pathname) ?? find(config.rewrites.find(({source}) => matches(source, pathname))?.destination ?? pathname)
+  if (!file) return response.writeHead(404, headersOf(pathname)).end()
+  response.writeHead(200, {'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', ...headersOf(pathname)})
   fs.createReadStream(file).pipe(response)
 })
 
@@ -80,13 +93,14 @@ async function openTab(debug) {
     const message = JSON.parse(data)
     if (message.id) { waiting.get(message.id)(message); waiting.delete(message.id) }
     if (message.method === 'Runtime.exceptionThrown') problems.push(message.params.exceptionDetails.exception?.description)
+    if (message.method === 'Log.entryAdded' && message.params.entry.source === 'security') problems.push(message.params.entry.text)
     if (message.method === 'Runtime.consoleAPICalled' && message.params.type === 'error') problems.push(message.params.args.map(a => a.value).join(' '))
   }
   const send = (method, params = {}) => new Promise(resolve => {
     waiting.set(++last, resolve)
     socket.send(JSON.stringify({id: last, method, params}))
   })
-  await send('Page.enable'); await send('Runtime.enable')
+  await send('Page.enable'); await send('Runtime.enable'); await send('Log.enable')
   const run = async expression => {
     const {result} = await send('Runtime.evaluate', {expression, returnByValue: true, awaitPromise: true})
     if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception.description)
@@ -233,6 +247,36 @@ const tests = {
     await until(`document.title==='Minério 1000 | Guia BDO'`)
     await run('history.back()'); await until(`document.title==='Guia BDO'`)
   },
+  async 'Data dos dados do jogo no início'({visit, shows}) {
+    await visit('/'); await shows('Dados do jogo de 24/12/2026')
+  },
+  async 'Cabeçalhos de segurança: o site funciona, e o resto é barrado'({visit, shows, run, until, problems}) {
+    for (const address of ['/', '/item/x-1000']) {
+      const {headers} = await fetch(SITE + address)
+      assert.equal(headers.get('x-content-type-options'), 'nosniff')
+      assert.equal(headers.get('x-frame-options'), 'DENY')
+      assert.equal(headers.get('referrer-policy'), 'no-referrer')
+      assert.match(headers.get('content-security-policy'), /frame-ancestors 'none'/)
+      assert.doesNotMatch(headers.get('content-security-policy'), /unsafe-eval|script-src[^;]*unsafe-inline|\*/)
+    }
+    await visit('/'); await shows('Minério 1000')
+    await until(`[...document.images].some(i=>i.src.startsWith('${API}/items/1000/icon')&&i.naturalWidth>0)`, 'imagem da API')
+    await until(`[...document.fonts].some(f=>f.status==='loaded')`, 'fonte embutida')
+    assert.deepEqual(problems, [])
+    // O que um texto malicioso tentaria: script na página, consulta e imagem de outro lugar.
+    const blocked = await run(`(async()=>{const seen=[];addEventListener('securitypolicyviolation',e=>seen.push(e.effectiveDirective));
+      const s=document.createElement('script');s.textContent='window.invaded=true';document.head.append(s);
+      await fetch('http://127.0.0.1:9/x').catch(()=>{});new Image().src='http://127.0.0.1:9/x.png';
+      await new Promise(r=>setTimeout(r,200));return [window.invaded??false,seen.sort()]})()`)
+    assert.deepEqual(blocked, [false, ['connect-src', 'img-src', 'script-src-elem']])
+    problems.length = 0
+  },
+  async 'Arquivo que não existe não vira página'() {
+    assert.equal((await fetch(`${SITE}/_expo/static/js/web/antigo.js`)).status, 404)
+    const bundle = (await (await fetch(SITE)).text()).match(/src="(\/_expo\/static[^"]+)"/)[1]
+    assert.match((await fetch(SITE + bundle)).headers.get('cache-control'), /max-age=31536000, immutable/)
+    assert.equal((await fetch(SITE)).headers.get('cache-control'), null)
+  },
   async 'Nada fica gravado no navegador'({visit, shows, run, click}) {
     await visit('/'); await shows('Minério 1000'); await click('Culinária'); await click('Pratos')
     await visit('/busca?q=pedra'); await shows('Minério 2000'); await click('Minério 2000'); await shows('Preço base')
@@ -242,12 +286,12 @@ const tests = {
 
 async function main() {
   const root = process.env.SITE_DIR ?? path.join(temp, 'site')
-  const site = server(root)
+  const site = siteServer(root), data = apiServer()
   // Antes de exportar, para avisar logo se a porta estiver ocupada.
-  await new Promise((resolve, reject) => site.once('error', reject).listen(PORT, '127.0.0.1', resolve))
+  for (const [server, port] of [[site, PORT], [data, API_PORT]]) await new Promise((resolve, reject) => server.once('error', reject).listen(port, '127.0.0.1', resolve))
   if (!process.env.SITE_DIR) {
     execFileSync('npx', ['expo', 'export', '--platform', 'web', '--clear', '--output-dir', root],
-      {cwd: MOBILE, env: {...process.env, EXPO_PUBLIC_API_URL: `${SITE}/api`}, stdio: ['ignore', 'ignore', 'inherit']})
+      {cwd: MOBILE, env: {...process.env, EXPO_PUBLIC_API_URL: API}, stdio: ['ignore', 'ignore', 'inherit']})
   }
   const {chrome, debug} = await startChrome()
   let failed = 0
@@ -268,7 +312,7 @@ async function main() {
   } finally {
     const closed = new Promise(resolve => chrome.once('exit', resolve))
     chrome.kill(); await closed
-    site.closeAllConnections(); site.close()
+    for (const server of [site, data]) { server.closeAllConnections(); server.close() }
     fs.rmSync(temp, {recursive: true, force: true, maxRetries: 5, retryDelay: 200})
   }
   process.exitCode = failed ? 1 : 0

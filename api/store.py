@@ -16,13 +16,16 @@ import asyncpg
 
 logger = logging.getLogger("bdo_api")
 
-# Vale para a operação inteira, com a espera por uma conexão.
-TIMEOUT_SECONDS = 1.0
+# Vale para a operação inteira, com a espera por uma conexão e por um banco que dormia. Duas delas
+# e a Arsha cabem nos 12 s que o app espera pelo preço.
+TIMEOUT_SECONDS = 1.5
 # Depois de uma falha, as consultas seguintes ao cache não esperam pelo banco.
 RETRY_SECONDS = 30.0
 RETENTION = timedelta(days=30)
 CLEANUP_BATCH = 100
 MAX_CONNECTIONS = 5
+# Menos que os 5 min em que o Neon dorme: depois de uma pausa, a conexão antiga já não responde.
+IDLE_SECONDS = 60.0
 
 
 def now() -> float:
@@ -118,7 +121,12 @@ class Store:
         async with asyncio.timeout(timeout or TIMEOUT_SECONDS):
             if not self._pool:
                 # Sem conexão mínima, criar o pool não acessa o banco.
-                self._pool = asyncpg.create_pool(self._url, min_size=0, max_size=MAX_CONNECTIONS)
+                self._pool = asyncpg.create_pool(
+                    self._url,
+                    min_size=0,
+                    max_size=MAX_CONNECTIONS,
+                    max_inactive_connection_lifetime=IDLE_SECONDS,
+                )
             return await query(await self._pool)
 
     async def _run[T](

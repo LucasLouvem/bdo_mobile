@@ -12,7 +12,7 @@ python3 -m venv .venv
 .venv/bin/uvicorn main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-`--host 0.0.0.0` permite o acesso de um celular na mesma rede. A documentação interativa fica em `http://localhost:8000/docs`.
+`--host 0.0.0.0` permite o acesso de um celular na mesma rede. Com `API_DOCS=on`, a documentação interativa fica em `http://localhost:8000/docs`. O `npm run dev` já a liga.
 
 ### Configuração
 
@@ -22,6 +22,7 @@ python3 -m venv .venv
 | `DATABASE_URL` | Não | Banco com os dados do jogo e o cache, com o usuário `bdo_api`. Sem ela, só o que vem do mercado funciona |
 | `CACHE_SOURCES` | Não | Fontes guardadas no banco. Hoje só `arsha`. Vazia, nada é guardado. Com um valor desconhecido, a API não inicia |
 | `CDN_CACHE` | Não | `off` impede a CDN da Vercel de guardar respostas. Sem ela, vale `on`. Veja [Cache no navegador e na CDN](#no-navegador-e-na-cdn) |
+| `API_DOCS` | Não | `on` abre `/docs`, `/redoc` e `/openapi.json`. Sem ela, respondem 404. O contrato público é este arquivo; em produção, são só mais uma porta para robôs |
 
 Cada origem segue o formato `https://dominio[:porta]` (ou `http://`), em minúsculas, sem barra final, caminho ou curinga. Com um valor inválido, a API não inicia. Sem a variável, nenhuma origem é liberada; o app nativo funciona do mesmo jeito.
 
@@ -37,7 +38,11 @@ O CORS só libera GET, sem credenciais. Um preflight recusado recebe 400 em text
 
 ### `GET /health`
 
-`200` com `{"status": "ok"}`. Indica só que a API está no ar; não consulta a Arsha.
+`200` com `{"status": "ok"}`. Indica só que a API está no ar; não consulta a Arsha nem o banco.
+
+### `GET /game`
+
+`200` com `{"patch": "2026-12-24"}`, o dia do patch de onde saíram os dados do jogo. Sem os dados, `503`.
 
 ### `GET /categories`
 
@@ -96,7 +101,7 @@ Ficha de um item, negociável ou não. Não traz preços.
   "grade": 3,
   "stats": { "PA": "4–6", "PD": "4", "Peso": "5 LT", "Durabilidade": "100", "Aprimoramento": "até +25" },
   "classes": ["Caçadora", "Mago", "Bruxa"],
-  "source": "Dados do jogo na SA, patch de 24/12/2026",
+  "source": "Dados do jogo de 24/12/2026",
   "versions": 2,
   "hasByproducts": false
 }
@@ -275,6 +280,16 @@ Todo erro tem este corpo, e `statusCode` repete o status HTTP. Clientes devem de
 - Os lugares de produção vêm dos `products` de cada node. O `gatherNodes` do item também cita nodes que produzem outra coisa.
 - As cores (`<PAColor...>`) saem dos textos. O nome de uma tecla vira `[tecla do jogo]`, e os outros marcadores são retirados, porque só o jogo sabe preenchê-los.
 
+### Usuário da API
+
+Em produção, a API usa `bdo_api`: lê os dados do jogo e grava só em `source_cache`. O dono do banco roda isto uma vez, antes das migrações, que dão as permissões de cada tabela. No banco local, `docker/init-db.sh` cria os usuários.
+
+```sql
+CREATE ROLE bdo_api LOGIN PASSWORD '<senha>';
+GRANT CONNECT ON DATABASE <nome do banco> TO bdo_api;
+GRANT USAGE ON SCHEMA public TO bdo_api;
+```
+
 ### Envio para outro banco
 
 `npm run db:send-game` leva os dados do banco local para outro. O destino vem só de `GAME_SEND_DATABASE_URL`, informada na hora: o comando não a lê do `.env`. Fora desta máquina, ela precisa de `sslmode=require`. Os dois bancos precisam das mesmas migrações.
@@ -337,6 +352,8 @@ A busca junta em memória os nomes do jogo e os do mercado. Uma só carga por ve
 
 A busca espera a carga por até 15 segundos (`catalog.SEARCH_WAIT_SECONDS`). Em uma instância nova, a primeira levou 5,4 segundos, quase tudo na Arsha. Clientes devem esperar 25 segundos. A ficha, as receitas e os subprodutos esperam no máximo 2,5 segundos (`catalog.SHEET_WAIT_SECONDS`), contados do início da carga. Depois disso saem só com os dados do jogo, sem nome em inglês nem imagem do mercado.
 
+Com o banco dormindo, a primeira consulta o acorda. Se ele não responder em 3 segundos, ou 6 na carga dos nomes, a parte que depende dele devolve `GAME_DATA_UNAVAILABLE`, e o mercado segue. Uma conexão parada há 60 segundos é trocada, porque pode não existir mais do outro lado.
+
 Fichas, receitas e obtenção são lidas do banco a cada consulta, em até 3 segundos. Nada delas fica em memória.
 
 Na Vercel, a instância pode ser suspensa depois da resposta. Nesse caso, a carga para e só continua, ou recomeça, em uma consulta seguinte. Isso ainda não foi testado lá.
@@ -356,7 +373,7 @@ Com `CACHE_SOURCES` e `DATABASE_URL`, a leitura das listas e dos preços segue a
 - Consultar um preço renova `last_opened_at`, no máximo uma vez a cada validade. O que passa de 30 dias sem abertura é apagado aos poucos, 100 registros a cada gravação.
 - As listas têm um registro por idioma e não são apagadas.
 - Um 404, um erro ou uma resposta inválida não é gravado.
-- Cada operação tem 1 segundo. Se o banco falhar, a API registra um aviso sem a URL, segue pela Arsha e só tenta o cache de novo após 30 segundos.
+- Cada operação tem 1,5 segundo. Se o banco falhar, a API registra um aviso sem a URL, segue pela Arsha e só tenta o cache de novo após 30 segundos.
 
 Ao mudar o formato de um registro em `prices.py` ou `listing.py`, esvazie a tabela local com `TRUNCATE source_cache`. Sem isso, o formato antigo pode valer até vencer.
 
@@ -391,6 +408,8 @@ As respostas GET dizem por quanto tempo podem ser repetidas. `Vercel-CDN-Cache-C
 - `main.get_http_client` é uma dependência do FastAPI: substitua-a em `app.dependency_overrides` por um `httpx.AsyncClient` com `MockTransport` para simular a Arsha.
 - `store.now` é o relógio da validade e da retenção no banco. `cache.monotonic`, `listing.monotonic` e `catalog.monotonic` são os da memória.
 - `main.catalog` guarda o cache da busca. A carga dele usa a mesma dependência de cliente HTTP. `main.prices` guarda o de preços. `main.game` lê os dados do jogo; `tests/offline.py` traz um substituto em memória, com exemplos inventados.
+- `tests/test_sleeping_database.py` põe entre a API e o `bdo_test` um intermediário que atrasa, prende ou recusa as conexões.
+- Duas suítes não usam o `bdo_test` ao mesmo tempo: a segunda espera a primeira terminar.
 - `arsha.TIMEOUT_SECONDS`, `catalog.SHEET_WAIT_SECONDS`, `catalog.SEARCH_WAIT_SECONDS`, `catalog.TTL_SECONDS`, `catalog.PARTIAL_TTL_SECONDS` e `catalog.ERROR_TTL_SECONDS` são lidos a cada chamada e podem ser reduzidos.
 
 ## Vercel
@@ -399,4 +418,4 @@ O projeto deve ter `api/` como Root Directory. A Vercel detecta o FastAPI em `re
 
 Dados e imagens do jogo ficam só no banco, e nada deles entra no deploy. Sem o [envio](#envio-para-outro-banco), lá funcionam as categorias, os preços e a busca de negociáveis.
 
-Para servir um cliente web, configure `BDO_ALLOWED_ORIGINS` no projeto da Vercel.
+Para servir o site, configure `BDO_ALLOWED_ORIGINS` no projeto da Vercel, só com o endereço dele. `DATABASE_URL` usa o [usuário restrito](#usuário-da-api) e entra só no ambiente Production.

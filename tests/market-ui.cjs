@@ -296,7 +296,7 @@ const uses=(id,quantity)=>({...row(id),quantity})
 const facts=id=>({...row(id),category:'Material',description:null,stats:{Peso:names[id][1].length+' LT'},classes:[],versions:1})
 // Cada rota devolve [status, corpo] ou uma promessa disso.
 function world(t,overrides={}){
-  const routes={'/search':[200,[row(BRONZE)]],'/browse':home(),'/categories':CATEGORIES}
+  const routes={'/search':[200,[row(BRONZE)]],'/browse':home(),'/categories':CATEGORIES,'/game':[200,{patch:'2026-12-24'}]}
   for(const id of [BRONZE,COPPER,ORE]){
     routes['/items/'+id]=[200,facts(id)]
     routes['/market/'+id]=NOT_TRADED
@@ -636,7 +636,7 @@ const queries=()=>calls.map(c=>c.pathname+c.search)
 test('Abre preenchida com os mais vendidos de Todos',async t=>{
   world(t,{'/browse':home([row(BRONZE),row(COPPER)])})
   await mount(t)
-  assert.deepEqual(opened.map(c=>c.pathname).sort(),['/browse','/categories'])
+  assert.deepEqual(opened.map(c=>c.pathname).sort(),['/browse','/categories','/game'])
   assert.equal(opened.find(c=>c.pathname==='/browse').search,'?category=todos&offset=0')
   assert.deepEqual(selected(),['Todos'])
   assert.match(shown(),/Todos Materiais Culinária.*Mais vendidos.*Barra de Bronze.*Fragmento do Cobre/)
@@ -741,6 +741,26 @@ test('Falha na página seguinte mantém os itens e só repete a pedido',async t=
 const down=()=>fail('UPSTREAM_UNAVAILABLE',502)
 const isOpen=()=>{const n=modals().length; assert.ok(n<=1,'mais de um modal'); return n===1}
 const buttons=()=>all('Pressable').map(b=>text(b))
+
+test('Data dos dados do jogo aparece no início e nas categorias, com uma só consulta',async t=>{
+  world(t,{'/browse':home([row(BRONZE)])})
+  await mount(t)
+  assert.equal(shown().match(/Dados do jogo de 24\/12\/2026/g)?.length,1)
+  await tap(/^Materiais$/)
+  assert.match(shown(),/Dados do jogo de 24\/12\/2026/)
+  assert.equal([...opened,...calls].filter(c=>c.pathname==='/game').length,1)
+})
+
+test('Sem a data dos dados, o início funciona sem aviso nem modal',async t=>{
+  for(const answer of [down(),[200,{patch:null}],[200,{patch:'ontem'}],[200,[]]]){
+    world(t,{'/browse':home([row(BRONZE)]),'/game':answer})
+    await mount(t)
+    assert.ok(!isOpen())
+    assert.match(shown(),/Barra de Bronze/)
+    assert.doesNotMatch(shown(),/Dados do jogo|Tentar de novo/)
+    await act(async()=>ui.unmount())
+  }
+})
 
 test('Lista inicial e categorias fora do ar abrem um só modal, que repete as duas',async t=>{
   const routes=world(t,{'/browse':down(),'/categories':down()})

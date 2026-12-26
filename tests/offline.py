@@ -60,6 +60,10 @@ class FakeGame:
             self._names = {i: name for i, name in self._all_names().items() if name.name}
         return self._names
 
+    async def patch(self):
+        self._check()
+        return date(2026, 12, 24)
+
     async def items(self, item_ids):
         self._check()
         return {i: self.records[i] for i in item_ids if i in self.records}
@@ -151,9 +155,9 @@ def price(item_id, base=1, **fields):
     return {"name": "X", "id": item_id, **zeros, "basePrice": base, "priceMin": 1, "priceMax": 200, **fields}
 
 
-def start_app(test, sources, cache=None, database=None, cdn=None):
+def start_app(test, sources, cache=None, database=None, cdn=None, docs=None):
     """Aplicação real, com caches novos, ligada às fontes simuladas. Sem banco por padrão."""
-    values = {"CACHE_SOURCES": cache, "DATABASE_URL": database, "CDN_CACHE": cdn}
+    values = {"CACHE_SOURCES": cache, "DATABASE_URL": database, "CDN_CACHE": cdn, "API_DOCS": docs}
     real = game.Game
     with (
         patch.object(sys, "path", [str(API), *sys.path]), patch.dict(os.environ),

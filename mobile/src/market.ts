@@ -132,6 +132,11 @@ export function fetchCategories(): Promise<Category[]> {
   return request('/categories', DETAIL_TIMEOUT_MS, isCategoryList);
 }
 
+/** O dia do patch de onde saíram os dados do jogo, como 2026-12-24. */
+export async function fetchGamePatch(): Promise<string> {
+  return (await request('/game', DETAIL_TIMEOUT_MS, isGameData)).patch;
+}
+
 /** Itens do mercado, dos mais vendidos aos menos vendidos, em páginas. */
 export function fetchBrowsePage(
   category: string,
@@ -236,6 +241,12 @@ const NUMBER_FIELDS = [
   'priceMin',
   'priceMax',
 ] as const;
+
+function isGameData(value: unknown): value is { patch: string } {
+  return (
+    isRecord(value) && typeof value.patch === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.patch)
+  );
+}
 
 function isEnhancement(value: unknown): value is Enhancement {
   return (

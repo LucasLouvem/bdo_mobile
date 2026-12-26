@@ -14,7 +14,7 @@ class NameTests(unittest.TestCase):
     def test_app_and_api_use_the_project_name(self):
         app = json.loads((ROOT / "mobile/app.json").read_text(encoding="utf-8"))["expo"]
         self.assertEqual((app["name"], app["slug"]), ("Guia BDO", "guia-bdo"))
-        schema = start_app(self, Sources()).get("/openapi.json").json()
+        schema = start_app(self, Sources(), docs="on").get("/openapi.json").json()
         self.assertEqual(schema["info"]["title"], "Guia BDO API")
 
     def test_old_name_is_gone(self):
