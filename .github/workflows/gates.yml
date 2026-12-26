@@ -1,0 +1,73 @@
+name: Quality gates
+on:
+  pull_request:
+    branches: [main]
+  merge_group:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: python -B -m unittest discover -s tests -p test_policy.py -v
+      - name: API e contratos HTTP
+        if: hashFiles('api/**') != ''
+        run: |
+          test -s tests/test_contract.py
+          pip install -r api/requirements-dev.txt
+          python -m uvicorn main:app --app-dir api &
+          trap 'kill "$!"' EXIT
+          curl -fsS --retry 10 --retry-connrefused http://127.0.0.1:8000/health
+          python -m unittest discover -s tests -v
+      - name: Mobile
+        if: hashFiles('mobile/**') != ''
+        working-directory: mobile
+        run: |
+          npm ci
+          npm run typecheck
+          npm run lint
+          npm test
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Dependências e código Python
+        run: |
+          set -euo pipefail
+          if [[ -d api ]]; then
+            pipx run pip-audit -r api/requirements-dev.txt
+            pipx run bandit -r api
+          fi
+          git ls-files -z -- 'package.json' '*/package.json' | while IFS= read -r -d '' manifest; do
+            (cd "$(dirname "$manifest")" && npm audit --audit-level=low)
+          done
+          pipx run bandit -r ci
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Histórico e arquivos sensíveis
+        run: |
+          set -euo pipefail
+          git log --format= --name-only -z HEAD | xargs -0 -r python3 ci/policy.py
+          bash ci/gitleaks.sh --log-opts=HEAD

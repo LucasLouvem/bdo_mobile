@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+git diff --cached --name-only -z --diff-filter=ACMRT | xargs -0 -r python3 ci/policy.py
+gitleaks git --staged --redact --no-banner
