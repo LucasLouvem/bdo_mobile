@@ -108,6 +108,6 @@ A seção Como conseguir mostra coleta, produção em nodes e compra de NPC. O q
 
 Registros com os mesmos nomes formam uma linha. A ficha dá acesso aos outros em Outras versões, que mostra só o que difere da ficha aberta.
 
-Um `iconUrl` que começa com `/` é completado com o endereço da API. Sem imagem, ou se ela falhar, aparece um ícone padrão. Um ingrediente sem quantidade conhecida mostra “Quantidade não informada”, e o aprimoramento exigido fica ao lado do nome. Os tipos de receita usam os termos listados em [`../api/README.md`](../api/README.md#termos-em-português); um tipo desconhecido aparece como Produção. Quando um ingrediente aceita substitutos, o cartão os lista separados por “ou”, e cada um abre a própria ficha. Cartões do mesmo tipo são numerados. O nome da oficina vem na API, mas ainda não aparece na tela.
+Um `iconUrl` que começa com `/` é completado com o endereço da API. Sem imagem, ou se ela falhar, aparece um ícone padrão. Um ingrediente sem quantidade conhecida mostra “Quantidade não informada”, e o aprimoramento exigido fica ao lado do nome. Os tipos de receita usam os termos listados em [`../api/README.md`](../api/README.md#termos-em-português); um tipo desconhecido aparece como Produção. Quando um ingrediente aceita substitutos, o cartão os lista separados por “ou”, e cada um abre a própria ficha. Cartões do mesmo tipo são numerados. A receita feita em oficina mostra o nome dela no lugar do tipo.
 
 O aviso de projeto de fãs fica no início da lista Todos.

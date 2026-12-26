@@ -33,9 +33,9 @@ const RECIPE_TYPES: Record<string, string> = {
   ROYALGIFT_ALCHEMY: 'Alquimia Imperial',
 };
 
-/** Numera só os títulos que se repetem, como Culinária 1 e Culinária 2. */
+/** O nome da oficina ou o tipo. Numera só os que se repetem, como Culinária 1 e Culinária 2. */
 function recipeTitles(recipes: Recipe[]): string[] {
-  const names = recipes.map(({ type }) => RECIPE_TYPES[type] ?? 'Produção');
+  const names = recipes.map(({ type, station }) => station ?? RECIPE_TYPES[type] ?? 'Produção');
   return names.map((name, index) => {
     if (names.indexOf(name) === names.lastIndexOf(name)) return name;
     return `${name} ${names.slice(0, index + 1).filter((other) => other === name).length}`;

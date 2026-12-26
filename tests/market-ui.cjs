@@ -525,11 +525,16 @@ test('App não grava nada no aparelho',()=>{
   for(const file of files) assert.doesNotMatch(fs.readFileSync(root+file,'utf8'),storage,file)
 })
 
-test('Oficina sem nome em português comprovado fica só como Oficina',async t=>{
-  const workshop={...recipe(BRONZE,uses(COPPER,5)),type:'HOUSE',station:'Mineral Workshop'}
-  await openBronze(t,{[`/items/${BRONZE}/recipes`]:[200,[workshop]]})
-  assert.match(shown(),/Oficina.*Fragmento do Cobre/)
-  assert.doesNotMatch(shown(),/Workshop/)
+test('Receita de oficina mostra o nome da oficina; sem ele, só Oficina',async t=>{
+  const workshop=(n,station)=>({...recipe(BRONZE,uses(COPPER,n)),ids:['w'+n],type:'HOUSE',station})
+  await openBronze(t,{[`/items/${BRONZE}/recipes`]:[200,[workshop(1,'Oficina de Minérios'),workshop(2,null)]]})
+  assert.match(shown(),/Receita Oficina de Minérios Fragmento do Cobre.* 1× Oficina Fragmento do Cobre.* 2×/)
+})
+
+test('Só a mesma oficina é numerada',async t=>{
+  const list=['Forja','Oficina de Minérios','Forja'].map((station,n)=>({...recipe(BRONZE,uses(COPPER,n+1)),ids:['w'+n],type:'HOUSE',station}))
+  await openBronze(t,{[`/items/${BRONZE}/recipes`]:[200,list]})
+  assert.match(shown(),/Forja 1 .*Oficina de Minérios Fragmento.*Forja 2 /)
 })
 
 test('Cada tipo de fabricação tem nome em português',async t=>{
