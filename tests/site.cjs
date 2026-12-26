@@ -40,6 +40,7 @@ function api(url) {
   if (route === '/search') return [200, page(2000, 50)]
   if (id === 999) return error(404, 'ITEM_NOT_FOUND')
   if (route.endsWith('/sources')) return [200, []]
+  if (route.endsWith('/uses')) return [200, {total: 40, nextOffset: 30, items: page(4000, 30).map(i => ({...i, methods: [{type: 'HEAT', station: null}], quantity: 3, level: null}))}]
   if (route.endsWith('/recipes')) return [200, [{ids: ['r'], type: 'COOK', station: null, ingredients: page(3000, 4).map(i => ({...i, quantity: 2}))}]]
   if (route.startsWith('/market/')) return [200, {...item(id), region: 'sa', enhancements: [price]}]
   if (route.startsWith('/items/')) return [200, {...item(id), category: 'Consumível', description: 'Efeitos: EXP de Saúde +75.',
@@ -246,6 +247,14 @@ const tests = {
     await run(`document.querySelector('a[href="/item/minerio-1000-1000"]').click()`)
     await until(`document.title==='Minério 1000 | Guia BDO'`)
     await run('history.back()'); await until(`document.title==='Guia BDO'`)
+  },
+  async 'O que dá para fazer: links de verdade, e Voltar retorna'({visit, shows, run, click, until}) {
+    await visit('/item/x-1002'); await shows('O que dá para fazer'); await shows('usa 3')
+    assert.equal(await run(`[...document.querySelectorAll('a')].filter(a=>a.innerText.includes('usa 3')).length`), 5)
+    await click('Ver todos (40)')
+    assert.equal(await run(`[...document.querySelectorAll('a')].filter(a=>a.innerText.includes('usa 3')).length`), 30)
+    await click('Madeira de Lei 4001'); await until(`${place}==='/item/madeira-de-lei-4001-4001'`); await shows('Item 4001')
+    await run('history.back()'); await until(`${place}==='/item/x-1002'`)
   },
   async 'Data dos dados do jogo no início'({visit, shows}) {
     await visit('/'); await shows('Dados do jogo de 24/12/2026')

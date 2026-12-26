@@ -159,6 +159,33 @@ Formas de fabricar o item. Traz só o primeiro nível; para a receita de um ingr
 - `byproductOf` traz `id`, `name`, `nameEn` e `iconUrl` do item principal quando este sai como subproduto da receita dele. Nas receitas comuns é `null`.
 - A quantidade produzida não aparece, porque o jogo não a informa.
 
+### `GET /items/{id}/uses?offset={n}`
+
+O que dá para fazer com o item, em páginas de 30. Só o primeiro nível.
+
+```json
+{
+  "total": 7,
+  "items": [
+    {
+      "id": 7103,
+      "name": "Farinha de Batata",
+      "nameEn": "Potato Flour",
+      "iconUrl": "https://s1.pearlcdn.com/NAEU/TradeMarket/Common/img/BDO/item/7103.png",
+      "methods": [{ "type": "GRIND", "station": null }],
+      "quantity": 1,
+      "level": null
+    }
+  ],
+  "nextOffset": null
+}
+```
+
+- Uma linha por item produzido, com todas as formas de fazê-lo em `methods`.
+- `quantity` é quanto vai do item consultado, não quanto sai do produto. `level` é o aprimoramento que ele precisa ter. Os dois são nulos quando o jogo não informa em alguma das receitas ou quando o valor muda entre elas.
+- Ficam de fora o subproduto, porque o item principal já aparece, e a receita que produz o próprio item, que está em `/recipes`.
+- Primeiro os negociáveis, depois por nome em português. Aqui, negociável é o que o jogo marca assim, e não a lista da Arsha: a ordem não pode mudar entre duas páginas. A diferença é de cerca de 2% dos casos.
+
 ### `GET /items/{id}/byproducts`
 
 Itens que podem sair como subproduto ao fabricar este, com `id`, `name`, `nameEn` e `iconUrl`. O item é o da saída da receita. Sem subproduto, devolve `[]`. O jogo não informa chance nem quantidade.
@@ -384,7 +411,7 @@ As respostas GET dizem por quanto tempo podem ser repetidas. `Vercel-CDN-Cache-C
 | Resposta | Navegador | CDN |
 | --- | --- | --- |
 | Imagem, no endereço com a versão | 1 ano | 1 ano |
-| Ficha, receitas, subprodutos, outras versões, obtenção, categorias e imagem sem a versão | 5 min | 11 h, mais 12 h entregando a anterior enquanto busca a nova |
+| Ficha, receitas, o que dá para fazer, subprodutos, outras versões, obtenção, categorias e imagem sem a versão | 5 min | 11 h, mais 12 h entregando a anterior enquanto busca a nova |
 | Busca e `/browse` | 1 min | 5 min, mais 5 min do mesmo modo |
 | Preço | Sempre confere | O que resta dos 60 s da API |
 | Erro, `/health` e resposta incompleta | Não guarda | Não guarda |

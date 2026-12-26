@@ -151,7 +151,7 @@ class WithoutGameDataTests(OfflineCase):
         self.assertEqual([v["id"] for v in self.get("/items/5/versions")["versions"]], [6])
 
     def test_game_parts_say_what_is_missing(self):
-        for path in ("/items/5/recipes", "/items/5/byproducts", "/items/5/sources",
+        for path in ("/items/5/recipes", "/items/5/uses", "/items/5/byproducts", "/items/5/sources",
                      "/items/5/sources/nodes", "/items/999", "/items/999/versions"):
             with self.subTest(path=path):
                 error = self.get(path, 503)

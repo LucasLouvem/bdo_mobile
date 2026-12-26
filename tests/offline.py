@@ -18,7 +18,15 @@ if str(API) not in sys.path:
 
 import game
 from errors import GameDataUnavailable
-from game import GameInput, GameItem, GameName, GameRecipe, GameRecipes, GameSources
+from game import (
+    GameInput,
+    GameItem,
+    GameName,
+    GameRecipe,
+    GameRecipes,
+    GameSources,
+    GameUses,
+)
 
 PATCH = date(2026, 12, 24)
 
@@ -73,6 +81,11 @@ class FakeGame:
 
     async def byproducts(self, item_id):
         return self._citing(item_id, "byproduct_of")
+
+    async def uses(self, item_id, offset, limit):
+        """Sempre vazio: a consulta é testada no banco, em test_uses.py."""
+        self._check()
+        return GameUses(0, [], {}) if item_id in self.records else None
 
     async def sources(self, item_id):
         self._check()

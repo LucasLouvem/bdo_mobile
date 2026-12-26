@@ -89,6 +89,16 @@ export type Recipe = {
   byproductOf?: ItemRef | null;
 };
 
+/** Um item que se faz com o da ficha. Quantidade e aprimoramento são os do item da ficha. */
+export type Use = ItemRef & {
+  methods: { type: string; station: string | null }[];
+  /** Nulo quando o jogo não informa ou quando muda entre as receitas. */
+  quantity: number | null;
+  level: number | null;
+};
+
+export type UsesPage = { total: number; items: Use[]; nextOffset: number | null };
+
 /** Uma forma de conseguir o item. */
 export type SourceGroup = {
   /** A tela ignora as que não conhece. */
@@ -157,6 +167,10 @@ export function fetchItemInfo(id: number): Promise<ItemInfo> {
 
 export function fetchRecipes(id: number): Promise<Recipe[]> {
   return request(`/items/${id}/recipes`, INFO_TIMEOUT_MS, isRecipeList);
+}
+
+export function fetchUses(id: number, offset = 0): Promise<UsesPage> {
+  return request(`/items/${id}/uses?offset=${offset}`, INFO_TIMEOUT_MS, isUsesPage);
 }
 
 export function fetchByproducts(id: number): Promise<ItemRef[]> {
@@ -353,6 +367,33 @@ function isItemRefList(value: unknown): value is ItemRef[] {
   return Array.isArray(value) && value.every(isItemRef);
 }
 
+function isNumberOrNull(value: unknown): value is number | null {
+  return value === null || typeof value === 'number';
+}
+
+function isUse(value: unknown): value is Use {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.methods) &&
+    value.methods.every(
+      (method) => isRecord(method) && typeof method.type === 'string' && isTextOrNull(method.station),
+    ) &&
+    isNumberOrNull(value.quantity) &&
+    isNumberOrNull(value.level) &&
+    isItemRef(value)
+  );
+}
+
+function isUsesPage(value: unknown): value is UsesPage {
+  return (
+    isRecord(value) &&
+    typeof value.total === 'number' &&
+    Array.isArray(value.items) &&
+    value.items.every(isUse) &&
+    isNumberOrNull(value.nextOffset)
+  );
+}
+
 function isTextList(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((text) => typeof text === 'string');
 }
@@ -375,14 +416,14 @@ function isSourcePlaces(value: unknown): value is SourcePlaces {
     isRecord(value) &&
     typeof value.total === 'number' &&
     isTextList(value.places) &&
-    (value.nextOffset === null || typeof value.nextOffset === 'number')
+    isNumberOrNull(value.nextOffset)
   );
 }
 
 function isIngredient(value: unknown): value is Ingredient {
   return (
     isRecord(value) &&
-    (value.quantity === null || typeof value.quantity === 'number') &&
+    isNumberOrNull(value.quantity) &&
     (value.level == null || typeof value.level === 'number') &&
     (value.alternatives === undefined || isItemRefList(value.alternatives)) &&
     isItemRef(value)

@@ -77,11 +77,12 @@ class ErrorTests(unittest.TestCase):
             ("/search", {"q": "x" * 101}, "INVALID_QUERY"),
             ("/browse", {"offset": "x"}, "INVALID_OFFSET"),
             ("/items/1/versions", {"offset": -1}, "INVALID_OFFSET"),
+            ("/items/1/uses", {"offset": -1}, "INVALID_OFFSET"),
             ("/browse", {"category": "nada"}, "INVALID_CATEGORY"),
             ("/browse", {"sub": "nada"}, "INVALID_CATEGORY"),
             ("/items/1/sources/nada", {}, "INVALID_SOURCE"),
             *((path, {}, "INVALID_ITEM_ID") for path in (
-                "/items/0", "/items/x/recipes", "/items/0/byproducts", "/items/-1/versions", "/items/0/sources", "/items/x/icon",
+                "/items/0", "/items/x/recipes", "/items/0/uses", "/items/0/byproducts", "/items/-1/versions", "/items/0/sources", "/items/x/icon",
                 "/market/2147483648",
             )),
         ):

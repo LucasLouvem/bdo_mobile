@@ -102,7 +102,7 @@ No site, itens e categorias são links: Ctrl, Shift, Cmd ou o botão do meio abr
 - `src/Home.tsx` e `src/Search.tsx`: o estado e a lista das categorias e da busca.
 - `src/ItemScreen.tsx` e `src/sheet.ts`: a tela da ficha e a carga de cada parte dela.
 - `src/NotFound.tsx`: a página não encontrada.
-- `src/ItemDetail.tsx`: a ficha, com as seções em `Facts.tsx` (dados e preços), `Sources.tsx`, `Recipes.tsx` e `Versions.tsx`.
+- `src/ItemDetail.tsx`: a ficha, com as seções em `Facts.tsx` (dados e preços), `Sources.tsx`, `Recipes.tsx`, `Uses.tsx` e `Versions.tsx`.
 - `src/parts.tsx`: componentes usados por mais de uma tela.
 - `src/loadable.ts` e `src/format.ts`: estado de uma consulta e formatos de número e data.
 - `src/market.ts`: chamadas à API, validação da URL e das respostas.
@@ -127,6 +127,8 @@ Na busca, a API devolve todos os resultados, e a tela os mostra de 30 em 30: ao 
 A descrição é o texto do jogo. Se for longa, aparece o começo com Ver mais. O que o texto não diz fica em Outros efeitos.
 
 A seção Como conseguir mostra coleta, produção em nodes e compra de NPC. O que passa dos primeiros carrega só a pedido, em páginas. Ela some quando não há dados. Uma forma que o app não conhece fica de fora.
+
+A seção O que dá para fazer, logo abaixo da Receita, lista os itens que usam o da ficha. Começa com 5; Ver todos mostra a primeira página, e o resto vem de 30 em 30. “Usa 3” é a quantidade do item da ficha; sem número, o jogo não informa ou ela muda entre as receitas. Tocar abre a ficha do produto. Com uma API sem essa rota, a seção não aparece.
 
 Registros com os mesmos nomes formam uma linha. A ficha dá acesso aos outros em Outras versões, que mostra só o que difere da ficha aberta.
 

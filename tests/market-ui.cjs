@@ -168,7 +168,7 @@ async function run(){
     assert.match(text(ui.root),/Minério de Ferro/)
     assert.doesNotMatch(text(ui.root),/129\.000/)
     await tap(/Minério de Ferro/)
-    assert.deepEqual(calls.map(c=>c.pathname).sort(),['/items/4001','/items/4001/recipes','/items/4001/sources','/market/4001','/search'])
+    assert.deepEqual(calls.map(c=>c.pathname).sort(),['/items/4001','/items/4001/recipes','/items/4001/sources','/items/4001/uses','/market/4001','/search'])
     noIds()
     assert.match(text(ui.root),/Minério de Ferro.*129\.000.*167\.772/)
     console.log('PASS busca e seleção',query)
@@ -244,7 +244,7 @@ test('Adaga Tuvala com mercado '+status+' e '+(icon?'imagem':'ícone ausente'),a
   const shown=text(ui.root)
   assert.match(shown,/Adaga Tuvala/)
   assert.doesNotMatch(shown,/Preço base|pratas|Em estoque/i)
-  assert.deepEqual(calls.slice(1).map(c=>c.pathname).sort(),['/items/694127','/items/694127/recipes','/items/694127/sources','/market/694127'])
+  assert.deepEqual(calls.slice(1).map(c=>c.pathname).sort(),['/items/694127','/items/694127/recipes','/items/694127/sources','/items/694127/uses','/market/694127'])
   assert.ok(shown.includes(info.description),shown)
   for(const name of info.classes) assert.ok(shown.includes(name),shown)
   assert.match(shown,/\bPA\b\s*:?\s*4\s*[-–]\s*6/)
@@ -278,7 +278,7 @@ test('Ficha visível enquanto o mercado ainda aguarda resposta',async t=>{
   try{
     const button=all('Pressable').find(b=>text(b).includes(dagger.name))
     await act(async()=>{void button.props.onPress()})
-    assert.deepEqual(calls.slice(1).map(c=>c.pathname).sort(),['/items/694127','/items/694127/recipes','/items/694127/sources','/market/694127'])
+    assert.deepEqual(calls.slice(1).map(c=>c.pathname).sort(),['/items/694127','/items/694127/recipes','/items/694127/sources','/items/694127/uses','/market/694127'])
     assert.ok(text(ui.root).includes(info.description))
     noIds()
   }finally{
@@ -417,7 +417,7 @@ test('Busca em inglês e ingredientes de mesmo nome abrem cada um pelo próprio 
   await search('Bronze Ingot')
   assert.equal(calls.filter(c=>c.pathname==='/search').at(-1).searchParams.get('q'),'Bronze Ingot')
   await tap(/Barra de Bronze/)
-  const parts=id=>['/items/'+id,`/items/${id}/recipes`,`/items/${id}/sources`,'/market/'+id]
+  const parts=id=>['/items/'+id,`/items/${id}/recipes`,`/items/${id}/sources`,`/items/${id}/uses`,'/market/'+id]
   for(const [index,id] of [[1,TWIN],[0,COPPER]]){
     calls.length=0
     const buttons=all('Pressable').filter(b=>/Fragmento do Cobre/.test(text(b)))
@@ -985,6 +985,81 @@ test('Opções fora do formato são recusadas',async t=>{
   const broken=recipe(BRONZE,{...uses(COPPER,1),alternatives:[{id:'x'}]})
   await openBronze(t,{[`/items/${BRONZE}/recipes`]:[200,[broken]]})
   assert.match(shown(),/Receita indisponível/)
+})
+
+// DEV-022: o que dá para fazer com o item.
+const USES=`/items/${BRONZE}/uses`
+const made=(n,extra={})=>({id:59100+n,name:'Produto '+n,nameEn:'Product '+n,iconUrl:null,methods:[{type:'HEAT',station:null}],quantity:3,level:null,...extra})
+const manyMade=(from,count)=>Array.from({length:count},(_,n)=>made(from+n))
+const usesPage=(items,total=items.length,nextOffset=null)=>[200,{total,items,nextOffset}]
+const section=()=>shown().match(/O que dá para fazer(.*?)Mercado/)?.[1]
+
+test('O que dá para fazer fica logo abaixo da Receita, com a forma e a quantidade deste item',async t=>{
+  await openBronze(t,{[USES]:usesPage([made(1),
+    made(2,{quantity:null,methods:[{type:'HOUSE',station:'Oficina de Minérios'},{type:'COOK',station:null}]}),
+    made(3,{quantity:1200,level:15,methods:[{type:'NOVO',station:null}]})])})
+  assert.match(shown(),/Receita Aquecimento Fragmento do Cobre.*O que dá para fazer Produto 1 .*Mercado/)
+  assert.equal(section().replace(/\s+/g,' ').trim(),
+    'Produto 1 Aquecimento usa 3 Produto 2 Oficina de Minérios, Culinária Produto 3 Produção Exige este item no +15 usa 1.200')
+  const spoken=all('Text').map(n=>n.props.accessibilityLabel).filter(Boolean)
+  assert.deepEqual(spoken,['usa 3 deste item','usa 1.200 deste item'])
+  assert.doesNotMatch(section(),/3×|Ver todos/)
+  noIdsHere()
+})
+
+test('Tocar no produto abre a ficha dele, e Voltar retorna',async t=>{
+  await openBronze(t,{[USES]:usesPage([{...made(1),...row(COPPER)}]),[`/items/${BRONZE}/recipes`]:[200,[]]})
+  await tap(/Fragmento do Cobre/)
+  assert.equal(title(),'Fragmento do Cobre')
+  assert.match(shown(),/Receita Aquecimento Minério de Cobre/)
+  await tap(/^Voltar$/)
+  assert.equal(title(),'Barra de Bronze')
+  assert.match(section(),/Fragmento do Cobre/)
+})
+
+test('Começa com 5, Ver todos mostra a página sem consultar, e o resto vem de 30 em 30',async t=>{
+  const routes=await openBronze(t,{[USES+'?offset=0']:usesPage(manyMade(0,30),62,30),[USES+'?offset=30']:down()})
+  const count=()=>section().match(/Produto \d+/g).length
+  assert.equal(count(),5)
+  calls.length=0
+  await tap(/^Ver todos \(62\)$/)
+  assert.equal(count(),30)
+  assert.equal(calls.length,0)
+  await tap(/^Mostrar mais \(32 restantes\)$/)
+  assert.ok(!isOpen())
+  assert.equal(count(),30)
+  assert.match(section(),/Mensagem da API.*Tentar de novo/)
+  // Uma página nova dos dados pode repetir o que já veio.
+  routes[USES+'?offset=30']=usesPage(manyMade(29,30),62,60)
+  await tap(/^Tentar de novo$/)
+  assert.equal(count(),59)
+  routes[USES+'?offset=60']=usesPage(manyMade(60,2),62)
+  await tap(/^Mostrar mais \(2 restantes\)$/)
+  assert.equal(count(),61)
+  assert.doesNotMatch(section(),/Mostrar mais|Ver todos/)
+})
+
+test('Item sem uso, item usado só na própria receita e API sem a rota',async t=>{
+  await openBronze(t,{[USES]:usesPage([])})
+  assert.equal(section().trim(),'Nenhuma receita usa este item.')
+  await act(async()=>ui.unmount())
+  await openBronze(t,{[USES]:usesPage([]),[`/items/${BRONZE}/recipes`]:[200,[recipe(BRONZE,uses(BRONZE,1),uses(ORE,1))]]})
+  assert.equal(section().trim(),'Só a própria receita, acima, usa este item.')
+  await act(async()=>ui.unmount())
+  await openBronze(t,{[USES]:fail('ROUTE_NOT_FOUND',404)})
+  assert.doesNotMatch(shown(),/O que dá para fazer|Tentar de novo/)
+})
+
+test('Falha ou resposta inválida fica só na seção, com Tentar de novo',async t=>{
+  for(const broken of [down(),usesPage([{...made(1),methods:null}]),usesPage([{...made(1),quantity:'3'}]),[200,[]]]){
+    const routes=await openBronze(t,{[USES]:broken})
+    assert.ok(!isOpen())
+    assert.match(shown(),/Fragmento do Cobre.*O que dá para fazer.*indisponível.*Tentar de novo.*Mercado/)
+    routes[USES]=usesPage([made(1)])
+    await tap(/^Tentar de novo$/)
+    assert.match(section(),/Produto 1/)
+    await act(async()=>ui.unmount())
+  }
 })
 
 // DEV-013: Como conseguir.

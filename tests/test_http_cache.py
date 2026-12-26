@@ -8,7 +8,7 @@ from offline import Sources, price, start_app
 
 CDN = "vercel-cdn-cache-control"
 DAY = 86400
-GAME = ("/items/2", "/items/2/recipes", "/items/2/byproducts", "/items/2/versions", "/items/2/sources",
+GAME = ("/items/2", "/items/2/uses", "/items/2/recipes", "/items/2/byproducts", "/items/2/versions", "/items/2/sources",
         "/items/2/sources/nodes", "/categories")
 
 
@@ -101,7 +101,7 @@ class NotKeptTests(HttpCacheCase):
         self.start()
         with self.assertLogs("bdo_api", "WARNING"):
             self.not_kept("/items/2")
-        for path in ("/items/2/recipes", "/items/2/byproducts", "/items/2/versions"):
+        for path in ("/items/2/recipes", "/items/2/uses", "/items/2/byproducts", "/items/2/versions"):
             with self.subTest(path):
                 self.not_kept(path)
         self.sources.down.clear()

@@ -11,7 +11,7 @@ import { styles } from './styles';
 import { sizes } from './theme';
 
 /** O item citado, como a ficha dele o recebe. */
-function toItem({ id, name, nameEn, iconUrl }: ItemRef): SearchItem {
+export function toItem({ id, name, nameEn, iconUrl }: ItemRef): SearchItem {
   const shown = name ?? nameEn ?? 'Item sem nome';
   return { id, name: shown, nameEn: nameEn ?? shown, iconUrl };
 }
@@ -35,9 +35,13 @@ const RECIPE_TYPES: Record<string, string> = {
   ROYALGIFT_ALCHEMY: 'Alquimia Imperial',
 };
 
-/** O nome da oficina ou o tipo. Numera só os que se repetem, como Culinária 1 e Culinária 2. */
+/** O nome da oficina ou o tipo. */
+export const methodName = ({ type, station }: { type: string; station: string | null }) =>
+  station ?? RECIPE_TYPES[type] ?? 'Produção';
+
+/** Numera só os que se repetem, como Culinária 1 e Culinária 2. */
 function recipeTitles(recipes: Recipe[]): string[] {
-  const names = recipes.map(({ type, station }) => station ?? RECIPE_TYPES[type] ?? 'Produção');
+  const names = recipes.map(methodName);
   return names.map((name, index) => {
     if (names.indexOf(name) === names.lastIndexOf(name)) return name;
     return `${name} ${names.slice(0, index + 1).filter((other) => other === name).length}`;

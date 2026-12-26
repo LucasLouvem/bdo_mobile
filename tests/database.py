@@ -46,13 +46,14 @@ def migrate(url=URL):
 def wait_for_turn():
     """Duas suítes ao mesmo tempo apagariam as tabelas uma da outra: a segunda espera."""
     if not _turn:
-        file = open(Path(tempfile.gettempdir()) / "bdo_test.lock", "w")  # noqa: SIM115 - solto só no fim do processo
+        # Aberto até o fim do processo, que solta a trava mesmo se for interrompido.
+        lock = os.open(Path(tempfile.gettempdir()) / "bdo_test.lock", os.O_CREAT | os.O_RDWR, 0o600)
         try:
-            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             print("Outra suíte está usando o bdo_test. Aguardando.", file=sys.stderr)
-            fcntl.flock(file, fcntl.LOCK_EX)
-        _turn.append(file)
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        _turn.append(lock)
 
 
 _turn = []

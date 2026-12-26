@@ -9,7 +9,7 @@ import os
 import re
 import sys
 import unittest
-from collections import Counter
+from collections import Counter, defaultdict
 from itertools import product
 from pathlib import Path
 from urllib.error import HTTPError
@@ -164,6 +164,39 @@ class LocalData(unittest.TestCase):
         return {
             (recipe["type"], recipe["station"], by and by["id"], signature(choice)) for choice in product(*options)
         }
+
+    def test_uses(self):
+        """Tudo que o banco diz que se faz com o item, sem faltar nem sobrar."""
+        most_used = rows(
+            "SELECT (i->>'id')::int AS id FROM game_recipes, json_array_elements(inputs) AS i "
+            "GROUP BY 1 ORDER BY count(DISTINCT output_id) DESC LIMIT 3"
+        )
+        made = rows("SELECT id, output_id, type, station, byproduct_of, inputs FROM game_recipes")
+        names = {row["id"]: row["name"] for row in rows("SELECT id, name FROM game_items")}
+        total = 0
+        for item_id in [row["id"] for row in (*most_used, *self.items)]:
+            with self.subTest(id=item_id):
+                expected = defaultdict(lambda: (set(), set()))
+                for recipe in made:
+                    for entry in json.loads(recipe["inputs"]):
+                        if entry["id"] == item_id and recipe["byproduct_of"] is None and recipe["output_id"] != item_id:
+                            methods, counts = expected[recipe["output_id"]]
+                            methods.add((recipe["type"], recipe["station"]))
+                            counts.add(entry["count"])
+                shown, offset = [], 0
+                while offset is not None:
+                    page = self.ok(f"/items/{item_id}/uses?offset={offset}")
+                    self.assertEqual(page["total"], len(expected))
+                    shown += page["items"]
+                    offset = page["nextOffset"]
+                self.assertEqual(sorted(row["id"] for row in shown), sorted(expected))
+                for row in shown:
+                    methods, counts = expected[row["id"]]
+                    self.assertEqual({(m["type"], m["station"]) for m in row["methods"]}, methods)
+                    self.assertEqual(row["quantity"], next(iter(counts)) if len(counts) == 1 else None)
+                    self.assertEqual(row["name"], names[row["id"]])
+                total += len(shown)
+        print("\nProdutos conferidos:", total)
 
     def test_sources(self):
         for record in self.each():

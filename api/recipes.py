@@ -1,4 +1,4 @@
-"""Receitas de um item. Só o primeiro nível: o app navega de ingrediente em ingrediente."""
+"""Receitas de um item e o que se faz com ele. Só o primeiro nível: o app navega de item em item."""
 
 import asyncio
 from collections import Counter, defaultdict
@@ -9,7 +9,9 @@ from pydantic import BaseModel
 
 from catalog import Catalog, Entry
 from errors import ItemNotFound
-from game import Game, GameInput, GameName, GameRecipe, GameRecipes
+from game import Game, GameInput, GameName, GameRecipe
+
+USES_PAGE_SIZE = 30
 
 
 class ItemRef(BaseModel):
@@ -41,6 +43,27 @@ class Recipe(BaseModel):
     byproductOf: ItemRef | None
 
 
+class Method(BaseModel):
+    type: str
+    station: str | None
+
+
+class Use(ItemRef):
+    """Um item que se faz com o da consulta."""
+
+    methods: list[Method]
+    # Quanto vai do item da consulta. Nulo quando o jogo não informa ou quando muda entre as receitas.
+    quantity: int | None
+    # Aprimoramento que o item da consulta precisa ter, com a mesma regra.
+    level: int | None
+
+
+class Uses(BaseModel):
+    total: int
+    items: list[Use]
+    nextOffset: int | None
+
+
 class Recipes:
     def __init__(self, catalog: Catalog, game: Game) -> None:
         self._catalog = catalog
@@ -48,25 +71,49 @@ class Recipes:
 
     async def get(self, item_id: int) -> list[Recipe]:
         found, entries = await asyncio.gather(self._game.recipes(item_id), self._catalog.known())
-        refs = _Refs(found, entries)
-        return [_to_recipe(method, refs) for method in _methods(refs.recipes)]
+        if not found:
+            raise ItemNotFound
+        refs = _Refs(found.names, entries)
+        return [_to_recipe(method, refs) for method in _methods(found.recipes)]
 
     async def byproducts(self, item_id: int) -> list[ItemRef]:
         """Itens que podem sair ao fabricar este. O jogo não informa chance nem quantidade."""
         found, entries = await asyncio.gather(
             self._game.byproducts(item_id), self._catalog.known()
         )
-        refs = _Refs(found, entries)
-        return [refs.get(i) for i in dict.fromkeys(recipe.output_id for recipe in refs.recipes)]
+        if not found:
+            raise ItemNotFound
+        refs = _Refs(found.names, entries)
+        return [refs.get(i) for i in dict.fromkeys(recipe.output_id for recipe in found.recipes)]
+
+    async def uses(self, item_id: int, offset: int) -> Uses:
+        found, entries = await asyncio.gather(
+            self._game.uses(item_id, offset, USES_PAGE_SIZE), self._catalog.known()
+        )
+        if not found:
+            raise ItemNotFound
+        refs = _Refs(found.names, entries)
+        end = offset + USES_PAGE_SIZE
+        return Uses(
+            total=found.total,
+            items=[
+                Use(
+                    **refs.get(use.output_id).model_dump(),
+                    methods=[Method(**method._asdict()) for method in use.methods],
+                    quantity=use.count,
+                    level=use.level,
+                )
+                for use in found.uses
+            ],
+            nextOffset=end if end < found.total else None,
+        )
 
 
 class _Refs:
     """Os itens citados, com o que o mercado acrescenta."""
 
-    def __init__(self, found: GameRecipes | None, entries: dict[int, Entry]) -> None:
-        if not found:
-            raise ItemNotFound
-        self.recipes, self._names = found
+    def __init__(self, names: dict[int, GameName], entries: dict[int, Entry]) -> None:
+        self._names = names
         self._entries = entries
 
     def get(self, item_id: int) -> ItemRef:

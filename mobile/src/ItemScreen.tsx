@@ -50,6 +50,7 @@ function Item({ id }: { id: number }) {
           onRetryInfo={() => retry('info')}
           onRetrySources={() => retry('sources')}
           onRetryRecipes={() => retry('recipes')}
+          onRetryUses={() => retry('uses')}
           onRetryMarket={() => retry('market')}
           onRetryByproducts={() => retry('byproducts')}
         />

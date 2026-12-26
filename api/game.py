@@ -4,7 +4,7 @@ import gzip
 import json
 import logging
 import zlib
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from datetime import date
 from itertools import accumulate
 from typing import Any, NamedTuple
@@ -17,6 +17,29 @@ from errors import GameDataUnavailable
 from store import Store
 
 logger = logging.getLogger("bdo_api")
+
+# Um produto por linha. O subproduto fica de fora, porque a linha do item principal já leva a ele;
+# e também a receita que produz o próprio ingrediente, que já está na ficha.
+# A ordem não depende da Arsha: se ela mudasse entre duas páginas, itens sumiriam ou se repetiriam.
+_USES = """
+WITH uses AS (
+    SELECT r.id, output_id, type, station, (i->>'count')::int AS count, (i->>'level')::int AS level
+    FROM game_recipes r, json_array_elements(inputs) AS i
+    WHERE (i->>'id')::int = $1 AND byproduct_of IS NULL AND output_id <> $1
+), products AS (
+    SELECT output_id,
+        array_agg(type ORDER BY id) AS types, array_agg(station ORDER BY id) AS stations,
+        CASE WHEN count(count) = count(*) AND min(count) = max(count) THEN min(count) END AS count,
+        CASE WHEN count(level) = count(*) AND min(level) = max(level) THEN min(level) END AS level
+    FROM uses GROUP BY output_id
+), page AS (
+    SELECT p.*, g.name, g.image, g.category, g.market_category,
+        row_number() OVER (ORDER BY g.marketable DESC, g.name COLLATE "pt-x-icu", g.id) AS position
+    FROM products p JOIN game_items g ON g.id = output_id
+    ORDER BY position LIMIT $3 OFFSET $2
+)
+SELECT total, page.* FROM (SELECT count(*) AS total FROM products) AS t LEFT JOIN page ON true ORDER BY position
+"""
 
 TIMEOUT_SECONDS = 3.0
 # Meio megabyte de uma vez, e só a cada importação.
@@ -107,6 +130,27 @@ class GameRecipes(NamedTuple):
     names: dict[int, GameName]
 
 
+class GameMethod(NamedTuple):
+    type: str
+    station: str | None
+
+
+class GameUse(NamedTuple):
+    """Um item que se faz com outro. Quantidade e aprimoramento são do ingrediente."""
+
+    output_id: int
+    methods: list[GameMethod]
+    # Nulos quando o jogo não informa ou quando mudam entre as receitas.
+    count: int | None
+    level: int | None
+
+
+class GameUses(NamedTuple):
+    total: int
+    uses: list[GameUse]
+    names: dict[int, GameName]
+
+
 class GameSources(BaseModel):
     """Onde conseguir o item, na ordem do jogo."""
 
@@ -171,6 +215,29 @@ class Game:
         return await self._recipes(
             "SELECT * FROM game_recipes WHERE byproduct_of = $1 ORDER BY id", item_id
         )
+
+    async def uses(self, item_id: int, offset: int, limit: int) -> GameUses | None:
+        """O que se faz com o item. None se o jogo não tem o item."""
+
+        async def query(connection: asyncpg.Connection) -> GameUses | None:
+            if not await connection.fetchval("SELECT true FROM game_items WHERE id = $1", item_id):
+                return None
+            rows = await connection.fetch(_USES, item_id, offset, limit)
+            # Depois da última página, só o total vem.
+            page = [row for row in rows if row["output_id"] is not None]
+            uses = [
+                GameUse(
+                    row["output_id"],
+                    [GameMethod(*m) for m in _distinct(zip(row["types"], row["stations"], strict=True))],
+                    row["count"],
+                    row["level"],
+                )
+                for row in page
+            ]
+            names = {row["output_id"]: _name({**row, "id": row["output_id"]}) for row in page}
+            return GameUses(rows[0]["total"], uses, names)
+
+        return await self._read(query)
 
     async def sources(self, item_id: int) -> GameSources | None:
         async def query(connection: asyncpg.Connection) -> GameSources | None:
@@ -273,8 +340,8 @@ def _unpack_names(packed: bytes | None) -> dict[int, GameName]:
     return {row["id"]: _name(row) for row in names}
 
 
-def _distinct(names) -> list[str]:
-    return list(dict.fromkeys(names))
+def _distinct[T](values: Iterable[T]) -> list[T]:
+    return list(dict.fromkeys(values))
 
 
 def _vendor(name: str, places: list[str]) -> str:

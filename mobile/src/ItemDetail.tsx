@@ -9,17 +9,19 @@ import { useLayout } from './layout';
 import { isNotTraded, type Sheet } from './sheet';
 import { ItemSources } from './Sources';
 import { styles } from './styles';
+import { isIngredient, ItemUses } from './Uses';
 import { Versions } from './Versions';
 
 // Há item com 25 receitas; além disto, ficam recolhidas.
 const RECIPES_SHOWN = 3;
 
 export function ItemDetail({
-  sheet: { item, info, sources, recipes, byproducts, market },
+  sheet: { item, info, sources, recipes, uses, byproducts, market },
   onOpen,
   onRetryInfo,
   onRetrySources,
   onRetryRecipes,
+  onRetryUses,
   onRetryMarket,
   onRetryByproducts,
 }: {
@@ -28,6 +30,7 @@ export function ItemDetail({
   onRetryInfo: () => void;
   onRetrySources: () => void;
   onRetryRecipes: () => void;
+  onRetryUses: () => void;
   onRetryMarket: () => void;
   onRetryByproducts: () => void;
 }) {
@@ -101,6 +104,27 @@ export function ItemDetail({
               recipes={recipes.value}
               shown={recipeCount}
               onShowAll={() => setAllRecipes(true)}
+              onOpen={onOpen}
+            />
+          )}
+
+          {/* Uma API anterior a esta seção responde 404. */}
+          {!(uses.status === 'error' && uses.error.statusCode === 404) && (
+            <SectionTitle>O que dá para fazer</SectionTitle>
+          )}
+          {uses.status === 'loading' && <Loading label="Carregando o que dá para fazer" />}
+          {uses.status === 'error' && uses.error.statusCode !== 404 && (
+            <Failure
+              title="Informação indisponível no momento."
+              error={uses.error}
+              onRetry={onRetryUses}
+            />
+          )}
+          {uses.status === 'success' && (
+            <ItemUses
+              itemId={item.id}
+              first={uses.value}
+              inOwnRecipe={recipes.status === 'success' && isIngredient(item.id, recipes.value)}
               onOpen={onOpen}
             />
           )}

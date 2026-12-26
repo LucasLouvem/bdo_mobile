@@ -63,7 +63,7 @@ class SleepingTests(SleepingCase):
                 self.timed("/health", 0.5)
                 self.assertEqual(self.timed("/market/2", APP_PRICE / 2).json()["id"], 2)
                 self.assertEqual(self.timed("/browse", APP_SHEET / 2).json()["total"], 1)
-                paths = ("/items/1", "/items/1/recipes", "/items/1/sources", "/items/2/icon", "/game")
+                paths = ("/items/1", "/items/1/recipes", "/items/1/uses", "/items/1/sources", "/items/2/icon", "/game")
                 with ThreadPoolExecutor() as pool:
                     answers = list(pool.map(lambda path: self.timed(path, APP_SHEET / 2, 503), paths))
                 for path, body in zip(paths, answers, strict=True):

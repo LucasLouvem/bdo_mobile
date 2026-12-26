@@ -36,7 +36,7 @@ from items import ItemDetails, ItemInfo, ItemVersions
 from listing import ALL, CATEGORIES, Category, Listing, Page
 from names import SearchItem
 from prices import Prices
-from recipes import ItemRef, Recipe, Recipes
+from recipes import ItemRef, Recipe, Recipes, Uses
 from sources import Method, SourceGroup, SourcePlaces, Sources
 from store import Store
 
@@ -242,6 +242,18 @@ async def recipes(id: ItemId, response: Response) -> list[Recipe]:
     found = await item_recipes.get(id)
     http_cache.allow(response, GAME if catalog.complete else None)
     return found
+
+
+@app.get("/items/{id}/uses", responses=error_models(404, 422, 503))
+async def uses(
+    id: ItemId,
+    response: Response,
+    offset: Annotated[int, Query(ge=0, le=MAX_ITEM_ID)] = 0,
+) -> Uses:
+    """O que dá para fazer com o item, em páginas."""
+    page = await item_recipes.uses(id, offset)
+    http_cache.allow(response, GAME if catalog.complete else None)
+    return page
 
 
 @app.get("/items/{id}/byproducts", responses=error_models(404, 422, 503))

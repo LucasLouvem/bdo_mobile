@@ -8,12 +8,14 @@ import {
   fetchMarketItem,
   fetchRecipes,
   fetchSources,
+  fetchUses,
   type Enhancement,
   type ItemInfo,
   type ItemRef,
   type Recipe,
   type SearchItem,
   type SourceGroup,
+  type UsesPage,
 } from './market';
 
 // Cada parte carrega em separado: uma não depende da outra.
@@ -22,6 +24,8 @@ export type Sheet = {
   info: Loadable<ItemInfo>;
   sources: Loadable<SourceGroup[]>;
   recipes: Loadable<Recipe[]>;
+  /** Só a primeira página; as outras ficam com a seção. */
+  uses: Loadable<UsesPage>;
   // Nulo enquanto a ficha não disser que há subprodutos.
   byproducts: Loadable<ItemRef[]> | null;
   market: Loadable<Enhancement[]>;
@@ -41,7 +45,7 @@ export const sheetFailure = ({ info, sources, recipes, market }: Sheet) =>
     : null;
 
 // Os subprodutos esperam a ficha dizer que existem.
-const FIRST_PARTS = ['info', 'sources', 'recipes', 'market'] as const;
+const FIRST_PARTS = ['info', 'sources', 'recipes', 'uses', 'market'] as const;
 
 /** Uma ficha e a carga de cada parte. Em um link direto, só o identificador é conhecido. */
 export function useSheet(id: number, known: SearchItem | null) {
@@ -50,6 +54,7 @@ export function useSheet(id: number, known: SearchItem | null) {
     info: LOADING,
     sources: LOADING,
     recipes: LOADING,
+    uses: LOADING,
     byproducts: null,
     market: LOADING,
   }));
@@ -67,6 +72,9 @@ export function useSheet(id: number, known: SearchItem | null) {
     },
     async recipes() {
       update({ recipes: await load(fetchRecipes(id)) });
+    },
+    async uses() {
+      update({ uses: await load(fetchUses(id)) });
     },
     async byproducts() {
       update({ byproducts: await load(fetchByproducts(id)) });
