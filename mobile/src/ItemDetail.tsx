@@ -5,7 +5,7 @@ import { EnhancementCard, ItemFacts } from './Facts';
 import type { SearchItem } from './market';
 import { Failure, ItemImage, LinkButton, Loading, SectionTitle } from './parts';
 import { Icons, ItemRefRow, RecipeList, recipeRefs, useMissingIcons } from './Recipes';
-import { isNotTraded, type Sheet } from './sheets';
+import { isNotTraded, type Sheet } from './sheet';
 import { ItemSources } from './Sources';
 import { styles } from './styles';
 import { Versions } from './Versions';
@@ -33,7 +33,9 @@ export function ItemDetail({
   onRetryByproducts: () => void;
 }) {
   const details = info.status === 'success' ? info.value : null;
-  const { name, nameEn } = details ?? item;
+  const { nameEn } = details ?? item;
+  // Em um link direto, o nome só chega com a ficha.
+  const name = (details ?? item).name || (info.status === 'error' ? 'Item sem nome' : '');
   const [allRecipes, setAllRecipes] = useState(false);
   const recipeCount = allRecipes ? Infinity : RECIPES_SHOWN;
   const icons = useMissingIcons([
@@ -47,10 +49,12 @@ export function ItemDetail({
       <View style={styles.itemHeader}>
         <ItemImage uri={details?.iconUrl ?? item.iconUrl ?? null} size={72} />
         <View style={styles.optionText}>
-          <Text style={styles.itemName} accessibilityRole="header">
-            {name}
-          </Text>
-          {nameEn !== name && <Text style={styles.muted}>{nameEn}</Text>}
+          {name !== '' && (
+            <Text style={styles.itemName} accessibilityRole="header">
+              {name}
+            </Text>
+          )}
+          {nameEn !== '' && nameEn !== name && <Text style={styles.muted}>{nameEn}</Text>}
           {details?.category && <Text style={styles.category}>{details.category}</Text>}
         </View>
       </View>

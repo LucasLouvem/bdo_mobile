@@ -1,23 +1,10 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from 'react-native';
 
 import { canRetry, type AppError } from './errors';
 import type { Filter, SearchItem } from './market';
 import { styles } from './styles';
 import { colors } from './theme';
-
-/** Continua montada quando coberta, para guardar a posição da rolagem. */
-export function Layer({ visible, children }: { visible: boolean; children: ReactNode }) {
-  return (
-    <View
-      style={[styles.layer, !visible && styles.covered]}
-      aria-hidden={!visible}
-      importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
-    >
-      {children}
-    </View>
-  );
-}
 
 export function Filters({
   label,

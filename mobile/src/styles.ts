@@ -1,4 +1,4 @@
-import { StyleSheet } from 'react-native';
+import { Platform, StyleSheet, type ViewStyle } from 'react-native';
 
 import { colors } from './theme';
 
@@ -7,9 +7,9 @@ export const styles = StyleSheet.create({
   content: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 24, gap: 12 },
   top: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 12, gap: 12 },
   title: { color: colors.text, fontSize: 22, fontWeight: '700' },
-  layers: { flex: 1 },
-  layer: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.background },
-  covered: { pointerEvents: 'none' },
+  screens: { flex: 1 },
+  // No site, a tela coberta some e reaparece; sem isto o navegador desloca a rolagem ao voltar.
+  keepScroll: Platform.OS === 'web' ? ({ overflowAnchor: 'none' } as ViewStyle) : {},
   filters: { flexGrow: 0, flexShrink: 0 },
   filtersContent: { gap: 8 },
   inset: { paddingHorizontal: 20 },

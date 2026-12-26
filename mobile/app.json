@@ -20,7 +20,20 @@
     },
     "backgroundColor": "#10141b",
     "web": {
+      "output": "single",
       "lang": "pt-BR"
-    }
+    },
+    "plugins": [
+      [
+        "expo-router",
+        {
+          "sitemap": false,
+          "asyncRoutes": {
+            "web": false
+          }
+        }
+      ]
+    ],
+    "scheme": "guia-bdo"
   }
 }

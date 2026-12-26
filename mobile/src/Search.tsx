@@ -1,46 +1,72 @@
-import { useRef, useState } from 'react';
+import { Redirect, useIsFocused, useLocalSearchParams } from 'expo-router';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { FlatList, Text, View } from 'react-native';
 
+import { single } from './addresses';
 import { formatNumber } from './format';
 import { load, LOADING, type Loadable } from './loadable';
 import { searchItems, type SearchItem, type SearchResults } from './market';
+import { useNavigate } from './navigation';
 import { Failure, LinkButton, Loading, ResultRow } from './parts';
+import { ScreenFailure } from './ScreenFailure';
+import { useSession } from './session';
 import { styles } from './styles';
 
 // A busca devolve todos os resultados; a lista cresce de página em página.
 const PAGE_SIZE = 30;
 
-// A chave separa uma busca da outra: cada uma começa do topo da própria lista.
-export type Search = { key: number; name: string; visible: number; results: Loadable<SearchResults> };
+type Search = { visible: number; results: Loadable<SearchResults> };
 
-export const searchFailure = (search: Search) =>
-  search.results.status === 'error' ? search.results.error : null;
+export function SearchScreen() {
+  const { q } = useLocalSearchParams<{ q?: string }>();
+  const name = (single(q) ?? '').trim();
+  // Sem nome, não há o que buscar.
+  return name ? <Results key={name} name={name} /> : <Redirect href="/" />;
+}
 
-export function useSearch() {
-  const [search, setSearch] = useState<Search | null>(null);
-  // Só o pedido mais recente vale; respostas antigas são ignoradas.
-  const lastSearch = useRef(0);
+function Results({ name }: { name: string }) {
+  const [search, setSearch] = useState<Search>({ visible: PAGE_SIZE, results: LOADING });
+  const { openSearch, setSearching } = useSession();
+  const { openItem } = useNavigate();
+  const focused = useIsFocused();
+  const busy = focused && search.results.status === 'loading';
 
-  async function find(name: string) {
-    const key = (lastSearch.current += 1);
-    const next = { key, name, visible: PAGE_SIZE };
-    setSearch({ ...next, results: LOADING });
-    const results = await load(searchItems(name));
-    if (key === lastSearch.current) setSearch({ ...next, results });
+  function find() {
+    void load(searchItems(name)).then((results) => setSearch({ visible: PAGE_SIZE, results }));
   }
 
-  function clear() {
-    lastSearch.current += 1;
-    setSearch(null);
+  function retry() {
+    setSearch({ visible: PAGE_SIZE, results: LOADING });
+    find();
   }
+
+  const start = useEffectEvent(find);
+  useEffect(() => start(), []);
+  useEffect(() => openSearch(name), [openSearch, name]);
+  useEffect(() => {
+    if (!busy) return;
+    setSearching(true);
+    return () => setSearching(false);
+  }, [busy, setSearching]);
 
   function showMore() {
-    if (search && remainingItems(search) > 0) {
-      setSearch({ ...search, visible: search.visible + PAGE_SIZE });
-    }
+    if (remainingItems(search) > 0) setSearch({ ...search, visible: search.visible + PAGE_SIZE });
   }
 
-  return { search, find, clear, showMore };
+  return (
+    <>
+      <SearchList
+        search={search}
+        onRetry={retry}
+        onShowMore={showMore}
+        onOpen={openItem}
+      />
+      <ScreenFailure
+        failure={search.results.status === 'error' ? search.results.error : null}
+        onRetry={retry}
+      />
+    </>
+  );
 }
 
 const foundItems = ({ results }: Search) =>
@@ -48,7 +74,7 @@ const foundItems = ({ results }: Search) =>
 
 const remainingItems = (search: Search) => foundItems(search).length - search.visible;
 
-export function SearchList({
+function SearchList({
   search,
   onRetry,
   onShowMore,
@@ -64,6 +90,7 @@ export function SearchList({
   return (
     <FlatList
       testID="busca"
+      style={styles.keepScroll}
       data={items.slice(0, search.visible)}
       keyExtractor={(item) => String(item.id)}
       renderItem={({ item }) => <ResultRow item={item} onPress={() => onOpen(item)} />}

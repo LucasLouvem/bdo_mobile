@@ -1,6 +1,6 @@
 # Guia BDO (mobile)
 
-App em React Native, Expo SDK 58 e TypeScript. Tem uma tela, em português, que consulta itens do mercado central (SA) por categoria ou pelo nome.
+App Android e site feitos do mesmo código, em React Native, Expo SDK 58, Expo Router e TypeScript. Em português, consulta itens do mercado central (SA) por categoria ou pelo nome.
 
 O app abre com os itens mais vendidos e uma faixa de categorias. A lista cresce de 30 em 30 ao rolar e só traz itens do mercado; os não negociáveis aparecem na busca. Limpar a busca volta à categoria. Se a lista falhar, a busca continua funcionando.
 
@@ -35,11 +35,28 @@ Verificações: `npm run typecheck`, `npm run lint`, `npm test` e `npm audit`. O
 
 O `overrides` do `package.json` usa `minimatch` 11 no `@expo/fingerprint`, porque a versão 10 que ele pede tem vulnerabilidades conhecidas. Remova-o quando o Expo atualizar essa dependência.
 
+## Endereços
+
+| Endereço | Página |
+| --- | --- |
+| `/` | Início, com os mais vendidos |
+| `/categoria/culinaria?tipo=...` | Categoria, com o filtro opcional |
+| `/busca?q=sopa+de+peixe` | Resultados da busca |
+| `/item/sopa-de-peixe-9418` | Ficha do item |
+
+Na ficha, só o identificador do fim vale. O nome é decorativo: um link com nome antigo abre o item certo, com o nome vindo da API. Endereço, categoria ou item que não existe mostra a página não encontrada, com um caminho para o início. Em um link direto, Voltar leva ao início.
+
+O site usa a saída `single` do Expo (`web.output` em `app.json`): um só `index.html` para todos os endereços. A saída `static` geraria uma página por item, o que exigiria consultar o catálogo inteiro nas fontes durante o build. Em troca, o servidor precisa devolver o `index.html` para qualquer endereço sem arquivo, a página não encontrada responde com status 200 e o HTML inicial é igual em todos os links.
+
 ## Estrutura
 
-- `src/MarketScreen.tsx`: a navegação, em três níveis sobrepostos: categorias, resultados da busca e fichas. O nível coberto continua montado e oculto ao leitor de tela, o que preserva a posição da rolagem ao voltar.
+- `src/app/`: só os arquivos de rota do Expo Router. `_layout.tsx` monta a pilha de telas com o campo de busca fixo acima. A tela coberta continua montada, o que preserva a posição da rolagem ao voltar.
+- `src/addresses.ts`: monta e lê os endereços.
+- `src/navigation.ts`: os caminhos entre as telas, como abrir uma ficha, voltar e fechar a busca.
+- `src/session.tsx`: o que as telas dividem: categorias, texto do campo de busca e itens já vistos.
 - `src/Home.tsx` e `src/Search.tsx`: o estado e a lista das categorias e da busca.
-- `src/sheets.ts`: as fichas abertas e a carga de cada parte delas.
+- `src/ItemScreen.tsx` e `src/sheet.ts`: a tela da ficha e a carga de cada parte dela.
+- `src/NotFound.tsx`: a página não encontrada.
 - `src/ItemDetail.tsx`: a ficha, com as seções em `Facts.tsx` (dados e preços), `Sources.tsx`, `Recipes.tsx` e `Versions.tsx`.
 - `src/parts.tsx` e `src/styles.ts`: componentes e estilos usados por mais de uma tela.
 - `src/loadable.ts` e `src/format.ts`: estado de uma consulta e formatos de número e data.
@@ -52,9 +69,7 @@ O contrato da API está em [`../api/README.md`](../api/README.md#contratos). O a
 
 O app mostra `message` e `action` da API. Sem conexão, prazo esgotado, resposta inválida e URL ausente usam o mesmo formato, com `statusCode` nulo. Um erro fora do formato vira o genérico; o texto recebido nunca aparece.
 
-O modal abre quando a falha impede o que a pessoa pediu: a busca, a lista inicial, uma categoria ou a ficha inteira. Falha em uma parte da ficha, nas categorias ou ao carregar mais itens fica como aviso no local. O modal é calculado do estado do nível à mostra, por isso há no máximo um, e uma resposta atrasada de outra tela não o abre.
-
-O alvo é Android e iOS. A versão web serve para validar a interface durante o desenvolvimento.
+O modal abre quando a falha impede o que a pessoa pediu: a busca, a lista inicial, uma categoria ou a ficha inteira. Falha em uma parte da ficha, nas categorias ou ao carregar mais itens fica como aviso no local. Só a tela à mostra abre o modal, por isso há no máximo um, e uma resposta atrasada de outra tela não o abre.
 
 Na busca, a API devolve todos os resultados, e a tela os mostra de 30 em 30: ao chegar ao fim da lista ou ao tocar em Mostrar mais. A lista inclui itens que não são negociados no mercado; ao abrir um deles, o app avisa. Se a API sinalizar um resultado incompleto, a lista traz um aviso com Tentar de novo.
 

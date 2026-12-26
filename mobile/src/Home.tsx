@@ -1,21 +1,24 @@
+import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react';
-import { FlatList, Text, View, type FlatListInstance } from 'react-native';
+import { FlatList, Platform, Text, View, type FlatListInstance } from 'react-native';
 
+import { ALL, single } from './addresses';
 import type { AppError } from './errors';
-import { load, LOADING, type Loadable } from './loadable';
+import { load, type Loadable } from './loadable';
 import {
   fetchBrowsePage,
-  fetchCategories,
   type BrowsePage,
   type Category,
   type SearchItem,
 } from './market';
+import { useNavigate } from './navigation';
+import { NotFound } from './NotFound';
 import { Failure, Filters, Loading, ResultRow } from './parts';
+import { ScreenFailure } from './ScreenFailure';
+import { useSession } from './session';
 import { styles } from './styles';
 
-const ALL = 'todos';
-
-export type Home = {
+type Home = {
   category: string;
   sub: string | null;
   items: SearchItem[];
@@ -49,20 +52,15 @@ function addPage(home: Home, page: Loadable<BrowsePage>): Home {
 }
 
 // Falhas que impedem o que a pessoa pediu. As outras ficam só no aviso do local.
-export const homeFailure = (home: Home) => (home.items.length === 0 ? home.error : null);
+const homeFailure = (home: Home) => (home.items.length === 0 ? home.error : null);
 
-/** Categorias e a lista da que está escolhida. */
-export function useHome() {
-  const [categories, setCategories] = useState<Loadable<Category[]>>(LOADING);
-  const [home, setHome] = useState<Home>(() => emptyHome(ALL, null));
+/** A lista de uma categoria. */
+function useHome(category: string, sub: string | null) {
+  const [home, setHome] = useState<Home>(() => emptyHome(category, sub));
   const list = useRef<FlatListInstance>(null);
   // Só o pedido mais recente vale; respostas antigas são ignoradas.
   const lastPage = useRef(0);
   const loadingMore = useRef(false);
-
-  function loadCategories() {
-    void load(fetchCategories()).then(setCategories);
-  }
 
   function loadPage(base: Home) {
     const request = (lastPage.current += 1);
@@ -88,26 +86,52 @@ export function useHome() {
   }
 
   function retry() {
-    if (categories.status === 'error') {
-      setCategories(LOADING);
-      loadCategories();
-    }
-    if (home.status === 'error') {
-      setHome({ ...home, status: 'loading', error: null });
-      loadPage(home);
-    }
+    if (home.status !== 'error') return;
+    setHome({ ...home, status: 'loading', error: null });
+    loadPage(home);
   }
 
-  const start = useEffectEvent(() => {
-    loadCategories();
-    loadPage(home);
-  });
+  const start = useEffectEvent(() => loadPage(home));
   useEffect(() => start(), []);
 
-  return { categories, home, list, choose, loadMore, retry };
+  return { home, list, choose, loadMore, retry };
 }
 
-export function HomeList({
+export function CategoryScreen() {
+  const { categoria, tipo } = useLocalSearchParams<{ categoria: string; tipo?: string }>();
+  return <HomeScreen category={single(categoria)} sub={single(tipo)} />;
+}
+
+export function HomeScreen({ category = ALL, sub }: { category?: string; sub?: string }) {
+  const { home, list, choose, loadMore, retry } = useHome(category, sub || null);
+  const { categories, loadCategories, retryCategories } = useSession();
+  const { openItem, openCategory } = useNavigate();
+  useEffect(() => loadCategories(), [loadCategories]);
+
+  function retryAll() {
+    if (categories.status === 'error') retryCategories();
+    retry();
+  }
+
+  if (home.error?.type === 'INVALID_CATEGORY') return <NotFound />;
+  return (
+    <>
+      <HomeList
+        home={home}
+        categories={categories}
+        list={list}
+        // No site, cada categoria tem endereço. No aparelho, Voltar não percorre categorias.
+        onChoose={Platform.OS === 'web' ? openCategory : choose}
+        onLoadMore={loadMore}
+        onRetry={retryAll}
+        onOpen={openItem}
+      />
+      <ScreenFailure failure={homeFailure(home)} onRetry={retryAll} />
+    </>
+  );
+}
+
+function HomeList({
   home,
   categories,
   list,
@@ -137,6 +161,7 @@ export function HomeList({
       <FlatList
         ref={list}
         testID="categorias"
+        style={styles.keepScroll}
         data={home.items}
         keyExtractor={(item) => String(item.id)}
         renderItem={({ item }) => <ResultRow item={item} onPress={() => onOpen(item)} />}

@@ -1,0 +1,49 @@
+import { useLocalSearchParams } from 'expo-router';
+import { ScrollView } from 'react-native';
+
+import { itemIdOf, single } from './addresses';
+import { ItemDetail } from './ItemDetail';
+import { useNavigate } from './navigation';
+import { NotFound } from './NotFound';
+import { ScreenFailure } from './ScreenFailure';
+import { useSession } from './session';
+import { sheetFailure, useSheet } from './sheet';
+import { styles } from './styles';
+
+export function ItemScreen() {
+  const { item } = useLocalSearchParams<{ item: string }>();
+  const id = itemIdOf(single(item));
+  return id === null ? <NotFound /> : <Item key={id} id={id} />;
+}
+
+function Item({ id }: { id: number }) {
+  const known = useSession().known(id);
+  const { sheet, retry, retryAll } = useSheet(id, known);
+  const { goBack, openItem } = useNavigate();
+  const { info } = sheet;
+  // Quem veio de uma lista mantém a ficha com o aviso; um link direto não tem o que mostrar.
+  if (!known && info.status === 'error' && info.error.type === 'ITEM_NOT_FOUND') {
+    return <NotFound />;
+  }
+  return (
+    <>
+      <ScrollView
+        style={styles.keepScroll}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
+        <ItemDetail
+          sheet={sheet}
+          onBack={goBack}
+          onOpen={openItem}
+          onRetryInfo={() => retry('info')}
+          onRetrySources={() => retry('sources')}
+          onRetryRecipes={() => retry('recipes')}
+          onRetryMarket={() => retry('market')}
+          onRetryByproducts={() => retry('byproducts')}
+        />
+      </ScrollView>
+      <ScreenFailure failure={sheetFailure(sheet)} onRetry={retryAll} />
+    </>
+  );
+}

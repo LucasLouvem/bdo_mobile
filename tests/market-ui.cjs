@@ -1,10 +1,9 @@
 // NODE_PATH apontando para React e react-test-renderer da mesma versão do app.
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
-const ts = require('../mobile/node_modules/typescript')
-const runtime = require('node:module').createRequire(require.resolve('react-test-renderer'))
-const React = runtime('react')
-const {create, act} = require('react-test-renderer')
+const {fromApp, simulate, routes, SRC} = require('./app-runtime.cjs')
+const React = fromApp('react')
+const {create, act} = fromApp('react-test-renderer')
 global.IS_REACT_ACT_ENVIRONMENT = true
 // Nenhum teste abre conexão. O registro reprova a suíte mesmo se o app engolir a falha.
 const sockets=[], realFetch=global.fetch
@@ -41,21 +40,48 @@ native.FlatList = function FlatList({
   return React.createElement('FlatList', {testID,onEndReached}, slot(ListHeaderComponent),
     rows.length ? rows : slot(ListEmptyComponent), slot(ListFooterComponent))
 }
-const loaded={}
-function load(name) {
-  if(loaded[name]) return loaded[name]
-  const file=[name+'.ts',name+'.tsx'].find(f=>fs.existsSync(__dirname+'/../mobile/src/'+f))
-  const source = fs.readFileSync(__dirname+'/../mobile/src/'+file,'utf8')
-  const js = ts.transpileModule(source,{fileName:file,compilerOptions:{
-    jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022
-  }}).outputText
-  const exports = loaded[name] = {}
-  Function('exports','require',js)(exports,id=>id.startsWith('react-native')?native:
-    id.startsWith('./')?load(id.slice(2)):runtime(id))
-  return exports
+// Como no aparelho, a pilha nativa só mostra a tela de cima; as outras continuam montadas.
+function ScreenStack({children}) {
+  const screens=React.Children.toArray(children)
+  return screens.map((screen,index)=>React.createElement('View',
+    {key:screen.key,'aria-hidden':index<screens.length-1},screen))
 }
+const part=type=>({children})=>React.createElement(type,null,children)
+Object.assign(native,{
+  StyleSheet:{create:x=>x,flatten:x=>Object.assign({},...[x].flat(9).filter(Boolean)),absoluteFill:{}},
+  Platform:{OS:'android',Version:35,select:o=>o.android??o.native??o.default},
+  Animated:{View:'View',Text:'Text',Value:class{setValue(){} interpolate(){return 0}},createAnimatedComponent:x=>x,event(){},add(){},timing:()=>({start(){}})},
+  Linking:{addEventListener:()=>({remove(){}}),getInitialURL:async()=>null,openURL:async()=>{}},
+  Dimensions:{get:()=>({width:390,height:844,scale:2,fontScale:1}),addEventListener:()=>({remove(){}})},
+  NativeComponentRegistry:{get:name=>name},
+  StatusBar:{currentHeight:0}, useAnimatedValue:value=>React.useState(()=>new native.Animated.Value(value))[0],
+  AppRegistry:{registerComponent(){}}, processColor:x=>x, UIManager:{}, NativeModules:{},
+  I18nManager:{getConstants:()=>({isRTL:false}),isRTL:false}, PixelRatio:{get:()=>2},
+  useColorScheme:()=>'dark', useWindowDimensions:()=>({width:390,height:844,scale:2,fontScale:1}),
+})
+const insets={top:0,right:0,bottom:0,left:0}, frame={x:0,y:0,width:390,height:844}
+simulate({
+  'react-native':native,
+  'react-native-safe-area-context':{SafeAreaView:'SafeAreaView',SafeAreaProvider:part(React.Fragment),
+    SafeAreaInsetsContext:React.createContext(insets),SafeAreaFrameContext:React.createContext(frame),
+    initialWindowMetrics:{insets,frame},useSafeAreaInsets:()=>insets,useSafeAreaFrame:()=>frame},
+  'react-native-screens':{ScreenStack,ScreenStackItem:part('View'),Screen:part('View'),featureFlags:{experiment:{},stable:{}},
+    compatibilityFlags:{},enableScreens(){},isSearchBarAvailableForCurrentPlatform:false},
+  'expo-glass-effect':{isLiquidGlassAvailable:()=>false},
+  'expo-linking':{createURL:x=>x,unwrapDevLaunchURL:x=>x,addEventListener:()=>({remove(){}}),getLinkingURL:()=>null,parse:()=>({}),openURL:async()=>{}},
+  'expo-constants':{default:{expoConfig:{},executionEnvironment:'standalone'}},
+  'expo-modules-core':{}, 'expo-status-bar':{StatusBar:()=>null},
+  expo:{Platform:native.Platform,requireOptionalNativeModule:()=>null,requireNativeModule:()=>({}),requireNativeView:name=>name,addGlobalDomEventListener:()=>()=>{},registerRootComponent(){},isRunningInExpoGo:()=>false},
+})
+global.requestAnimationFrame=run=>setTimeout(run,0)
+global.cancelAnimationFrame=clearTimeout
+global.__DEV__=false
+process.env.NODE_ENV='test'
+process.env.EXPO_OS='android'
+const {ExpoRoot}=fromApp('expo-router/build/ExpoRoot')
+/** O app inteiro, aberto em um endereço. */
+const Screen=({address='/'})=>React.createElement(ExpoRoot,{context:routes(),location:address})
 process.env.EXPO_PUBLIC_API_URL='https://mock.invalid/'
-const Screen=load('MarketScreen').default
 const iron={id:4001,name:'Minério de Ferro',nameEn:'Iron Ore',iconUrl:null}
 const detail={...iron,region:'SA',enhancements:[{
   sid:0,minEnhance:0,maxEnhance:0,basePrice:129000,currentStock:167772,
@@ -118,7 +144,7 @@ async function search(query){
   noIds()
 }
 async function run(){
-  await act(async()=>{ui=create(React.createElement(Screen),{createNodeMock:({type})=>({type})})})
+  await act(async()=>{ui=create(React.createElement(Screen),{createNodeMock:({type})=>({type,measure(){}})})})
   noIds()
   for(const query of ['Minério de Ferr','MINERIO DE FERR','IRON OR','Iron Ore']){
     calls.length=0
@@ -156,12 +182,15 @@ test('Busca, mercado, lista vazia e validação de URL',run)
 
 // Consultas feitas ao abrir, à parte das demais.
 const opened=[]
-async function mount(t){
+const {navigationRef}=fromApp('expo-router/build/global-state/navigationRef')
+const {getRouteInfoFromState}=fromApp('expo-router/build/global-state/getRouteInfoFromState')
+const currentAddress=()=>getRouteInfoFromState(navigationRef.getRootState()).pathnameWithParams
+async function mount(t,address='/'){
   process.env.EXPO_PUBLIC_API_URL='https://mock.invalid/'
   calls.length=0
   lists.mounts={}
   lists.scrolls=[]
-  await act(async()=>{ui=create(React.createElement(Screen),{createNodeMock:({type})=>({type})})})
+  await act(async()=>{ui=create(React.createElement(Screen,{address}),{createNodeMock:({type})=>({type,measure(){}})})})
   t.after(async()=>{await act(()=>ui.unmount())})
   opened.length=0
   opened.push(...calls.splice(0))
@@ -408,7 +437,7 @@ test('App não grava nada no aparelho',()=>{
   const storage=/async-?storage|secure-?store|expo-sqlite|expo-file-system|mmkv|realm|localStorage|sessionStorage|indexedDB|document\.cookie/i
   assert.deepEqual(Object.keys(dependencies).filter(name=>storage.test(name)),[])
   const files=fs.readdirSync(root+'src',{recursive:true}).filter(f=>/\.[jt]sx?$/.test(f)).map(f=>'src/'+f)
-  for(const file of [...files,'App.tsx']) assert.doesNotMatch(fs.readFileSync(root+file,'utf8'),storage,file)
+  for(const file of files) assert.doesNotMatch(fs.readFileSync(root+file,'utf8'),storage,file)
 })
 
 test('Oficina sem nome em português comprovado fica só como Oficina',async t=>{
@@ -1010,6 +1039,235 @@ test('Caça mostra poucas zonas e Ver todas',async t=>{
 })
 
 // DEV-017: fetch simulado em todos os testes, e nenhum soquete aberto.
+// O que a troca de navegação não pode mudar no Android. Escritos antes dela, sobre a tela única.
+// O sistema chama do último registrado ao primeiro, até alguém responder. Ninguém: sai do app.
+const hardwareBack=async()=>{
+  let handled=false
+  await act(async()=>{handled=[...backHandlers].reverse().some(h=>h())})
+  return handled
+}
+const fieldText=()=>ui.root.findByType('TextInput').props.value
+
+test('Android: Voltar fecha uma ficha por vez, mesmo com a mesma ficha aberta duas vezes',async t=>{
+  await openBronze(t)
+  const path=['Fragmento do Cobre','Minério de Cobre','Barra de Bronze','Fragmento do Cobre']
+  for(const name of path){
+    await tap(new RegExp('^'+name))
+    assert.equal(title(),name)
+  }
+  calls.length=0
+  for(const name of ['Barra de Bronze','Minério de Cobre','Fragmento do Cobre','Barra de Bronze']){
+    assert.equal(await hardwareBack(),true)
+    assert.equal(title(),name)
+  }
+  assert.equal(await hardwareBack(),true)
+  assert.match(shown(),/1 item/)
+  assert.deepEqual(queries(),[],'voltar não consulta de novo')
+})
+
+test('Android: início volta na mesma posição, com filtro e páginas já carregadas',async t=>{
+  world(t,{'/browse?category=materiais&sub=minerios&offset=0':home([...stones(1,29),row(BRONZE)],60),
+    '/browse?category=materiais&sub=minerios&offset=30':home([...stones(31,29),row(COPPER)],60)})
+  await mount(t)
+  await tap(/^Materiais$/)
+  await tap(/^Minérios$/)
+  await endReached()
+  lists.scrolls=[]
+  calls.length=0
+  await tap(/^Fragmento do Cobre/)
+  assert.equal(await hardwareBack(),true)
+  assert.deepEqual(selected(),['Materiais','Minérios'])
+  assert.match(shown(),/Pedra 1\b.*Pedra 59\b.*Fragmento do Cobre/)
+  assert.equal(lists.mounts.categorias,1)
+  assert.deepEqual(lists.scrolls,[])
+  assert.ok(!calls.some(c=>c.pathname==='/browse'))
+})
+
+test('Android: busca volta na mesma posição, com o que já foi mostrado',async t=>{
+  world(t,{'/search':[200,[...stones(1,40),row(BRONZE)]]})
+  await mount(t)
+  await search('Pedra')
+  await tap(/^Mostrar mais/)
+  calls.length=0
+  await tap(/^Barra de Bronze/)
+  assert.equal(await hardwareBack(),true)
+  assert.match(shown(),/41 itens.*Pedra 40\b.*Barra de Bronze/)
+  assert.equal(fieldText(),'Pedra')
+  assert.equal(lists.mounts.busca,1)
+  assert.deepEqual(lists.scrolls,[])
+  assert.ok(!calls.some(c=>c.pathname==='/search'))
+})
+
+test('Android: material e subproduto abrem por cima da ficha',async t=>{
+  await openBronze(t,{[`/items/${BRONZE}`]:[200,{...facts(BRONZE),hasByproducts:true}],
+    [`/items/${BRONZE}/byproducts`]:[200,[row(ORE)]]})
+  for(const name of ['Fragmento do Cobre','Minério de Cobre']){
+    await tap(new RegExp('^'+name))
+    assert.equal(title(),name)
+    assert.equal(await hardwareBack(),true)
+    assert.equal(title(),'Barra de Bronze')
+  }
+})
+
+test('Android: no início, Voltar sai do app, mesmo depois de trocar de categoria ou limpar a busca',async t=>{
+  world(t,{'/browse':home([row(ORE)])})
+  await mount(t)
+  assert.equal(await hardwareBack(),false)
+  await tap(/^Materiais$/)
+  await tap(/^Minérios$/)
+  await tap(/^Culinária$/)
+  assert.equal(await hardwareBack(),false)
+  assert.deepEqual(selected(),['Culinária'])
+  await search('Bronze')
+  await tap(/^Limpar$/)
+  assert.equal(await hardwareBack(),false)
+  await search('Bronze')
+  assert.equal(await hardwareBack(),true)
+  assert.equal(fieldText(),'','fechar a busca limpa o campo')
+  assert.deepEqual(selected(),['Culinária'])
+  assert.equal(await hardwareBack(),false)
+})
+
+test('Android: busca nova fecha as fichas e a busca anterior',async t=>{
+  await openBronze(t)
+  await tap(/^Fragmento do Cobre/)
+  await search('Cobre')
+  assert.match(shown(),/1 item/)
+  assert.equal(fieldText(),'Cobre')
+  assert.equal(await hardwareBack(),true)
+  assert.match(shown(),/Todos Materiais/)
+  assert.equal(await hardwareBack(),false)
+})
+
+test('Android: repetir a mesma busca consulta de novo, sem empilhar',async t=>{
+  world(t)
+  await mount(t)
+  await search('Bronze')
+  await search('Bronze')
+  assert.deepEqual(queries(),['/search?q=Bronze','/search?q=Bronze'])
+  assert.equal(await hardwareBack(),true)
+  assert.equal(await hardwareBack(),false)
+})
+
+test('Android: limpar com uma ficha aberta mantém a ficha, e Voltar vai ao início',async t=>{
+  await openBronze(t)
+  await tap(/^Limpar$/)
+  assert.equal(title(),'Barra de Bronze')
+  assert.equal(fieldText(),'')
+  assert.equal(await hardwareBack(),true)
+  assert.match(shown(),/Todos Materiais/)
+  assert.equal(await hardwareBack(),false)
+})
+
+test('Android: abrir um item do início não mexe no texto digitado',async t=>{
+  world(t,{'/browse':home([row(ORE)])})
+  await mount(t)
+  await type('Bro')
+  await tap(/^Minério de Cobre/)
+  assert.equal(fieldText(),'Bro')
+  assert.equal(await hardwareBack(),true)
+  assert.equal(fieldText(),'Bro')
+})
+
+// Endereços: o app aberto direto em uma tela, sem histórico.
+const {itemAddress,itemIdOf,categoryAddress,searchAddress}=require(SRC+'/addresses.ts')
+const lost=/Página não encontrada.*Ir para o início/
+
+test('Endereço da ficha: nome legível e identificador no fim',()=>{
+  assert.equal(itemAddress({id:9418,name:'Sopa de Peixe'}),'/item/sopa-de-peixe-9418')
+  assert.equal(itemAddress({id:7,name:'[Evento] Poção d’Água (P)'}),'/item/evento-pocao-d-agua-p-7')
+  assert.equal(itemAddress({id:7,name:'검은별'}),'/item/7')
+  for(const [address,id] of [['sopa-de-peixe-9418',9418],['nome-antigo-9418',9418],['9418',9418],['nivel-5-16001',16001],
+    ['2147483647',2147483647],['2147483648',null],['sopa',null],['sopa-0',null],['sopa9418',null],['',null],
+    [undefined,null],['99999999999',null],['9418-sopa',null],['9418/..',null]]) assert.equal(itemIdOf(address),id,address)
+  assert.equal(categoryAddress('todos',null),'/')
+  assert.equal(categoryAddress('materiais','minerios'),'/categoria/materiais?tipo=minerios')
+  assert.equal(searchAddress('a&b #1'),'/busca?q=a%26b%20%231')
+})
+
+test('Link direto da ficha: nome vem da API, e o do endereço não aparece',async t=>{
+  const [info,release]=later()
+  world(t,{[`/items/${BRONZE}`]:info})
+  await mount(t,`/item/nome-antigo-${BRONZE}`)
+  assert.ok(opened.some(c=>c.pathname===`/items/${BRONZE}/recipes`))
+  assert.doesNotMatch(shown(),/nome.antigo|sem nome/i)
+  await act(async()=>{release([200,facts(BRONZE)])})
+  assert.equal(title(),'Barra de Bronze')
+  assert.match(shown(),/Bronze Ingot.*Material.*12 LT.*Fragmento do Cobre/)
+  noIdsHere()
+})
+
+for(const [how,back] of [['do aparelho',()=>hardwareBack()],['da tela',()=>tap(/^Voltar/)]]){
+test('Link direto da ficha: Voltar '+how+' vai ao início',async t=>{
+  world(t,{'/browse':home([row(ORE)])})
+  await mount(t,'/item/x-'+BRONZE)
+  await tap(/^Fragmento do Cobre/)
+  await back()
+  assert.equal(title(),'Barra de Bronze')
+  await back()
+  assert.match(shown(),/Todos Materiais.*Minério de Cobre/)
+  // O início por baixo do link direto não herda os parâmetros da ficha no endereço.
+  assert.equal(currentAddress(),'/')
+  assert.equal(await hardwareBack(),false)
+})
+}
+
+test('Link direto da ficha com a API fora: aviso e repetição',async t=>{
+  const path='/items/'+BRONZE
+  const routes=world(t,{[path]:down()})
+  await mount(t,'/item/x-'+BRONZE)
+  assert.match(shown(),/Item sem nome.*Detalhes do item indisponíveis/)
+  routes[path]=[200,facts(BRONZE)]
+  await tap(/Tentar de novo/)
+  assert.equal(title(),'Barra de Bronze')
+})
+
+test('Endereço que não existe mostra não encontrado, com caminho ao início',async t=>{
+  world(t,{'/items/999':fail('ITEM_NOT_FOUND',404),'/browse':home([row(ORE)]),
+    '/browse?category=nada&offset=0':fail('INVALID_CATEGORY',422)})
+  for(const address of ['/item/sopa','/item/sopa-0','/item/9999999999','/item/x-999','/categoria/nada','/nada','/item','/item/a/b']){
+    await mount({after(){}},address)
+    assert.match(shown(),lost,address)
+    assert.ok(!isOpen(),address)
+    if(!address.endsWith('999')) assert.ok(!opened.some(c=>c.pathname.startsWith('/items')),address)
+    await tap(/^Ir para o início$/)
+    assert.match(shown(),/Todos Materiais.*Minério de Cobre/,address)
+    assert.equal(await hardwareBack(),false,address)
+    await act(()=>ui.unmount())
+  }
+})
+
+test('Ficha aberta de uma lista que a API não acha mantém o que se sabe dela',async t=>{
+  await openBronze(t,{[`/items/${BRONZE}`]:fail('ITEM_NOT_FOUND',404)})
+  assert.equal(title(),'Barra de Bronze')
+  assert.doesNotMatch(shown(),lost)
+})
+
+test('Link direto da categoria com filtro',async t=>{
+  world(t,{'/browse?category=materiais&sub=minerios&offset=0':home([row(ORE)])})
+  await mount(t,'/categoria/materiais?tipo=minerios')
+  assert.deepEqual(selected(),['Materiais','Minérios'])
+  assert.match(shown(),/Minério de Cobre/)
+})
+
+test('Link direto da busca preenche o campo; sem nome, vai ao início',async t=>{
+  world(t,{'/browse':home([row(ORE)])})
+  await mount(t,searchAddress('Bronze & cia'))
+  assert.equal(opened.find(c=>c.pathname==='/search').searchParams.get('q'),'Bronze & cia')
+  assert.equal(fieldText(),'Bronze & cia')
+  assert.match(shown(),/1 item.*Barra de Bronze/)
+  await tap(/^Limpar$/)
+  assert.match(shown(),/Todos Materiais.*Minério de Cobre/)
+  await act(()=>ui.unmount())
+  for(const address of ['/busca','/busca?q=','/busca?q=%20']){
+    await mount({after(){}},address)
+    assert.match(shown(),/Todos Materiais.*Minério de Cobre/,address)
+    assert.ok(!opened.some(c=>c.pathname==='/search'))
+    await act(()=>ui.unmount())
+  }
+  await mount({after(){}})
+})
+
 test('A suíte do app não sai para a rede',async()=>{
   const before=sockets.length
   await assert.rejects(realFetch('http://127.0.0.1:8999/'))
