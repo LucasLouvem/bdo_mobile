@@ -258,6 +258,21 @@ Todo erro tem este corpo, e `statusCode` repete o status HTTP. Clientes devem de
 | 503 | `UPSTREAM_RATE_LIMITED` | A fonte respondeu 429 |
 | 504 | `UPSTREAM_TIMEOUT` | A fonte não concluiu a resposta no prazo: 8 segundos para a Arsha, 5 por leitura do BDO Database, 20 para o conjunto de receitas, 10 na busca pelos nomes |
 
+## Dados do jogo no banco local
+
+`npm run db:import-game` grava no banco local os dados extraídos do cliente do jogo. A API ainda não os usa.
+
+1. Rode `npm run db:migrate`.
+2. No `.env`, preencha `GAME_RECIPES_DIR` (pasta com `items.json` e `recipes.json`) e `GAME_DATA_DIR` (pasta com `npcs.json`, `world.json` e `item_enhancements.json`). As duas ficam fora do repositório: dados, textos e imagens do jogo nunca são versionados.
+3. A data do patch vem do fim do nome de `GAME_RECIPES_DIR`, como `receitas-sa-2026-12-24`, ou de `GAME_PATCH`.
+
+- Só aceita um banco em `127.0.0.1`, `::1` ou `localhost`. `bdo_api` apenas lê as tabelas `game_*`.
+- Tudo é conferido antes de gravar. A troca é uma transação: em caso de falha, a importação anterior continua valendo.
+- `game_import` guarda região, patch, data e totais da importação em uso.
+- Receita com `countsUnknown` fica com quantidade nula, mesmo que o arquivo traga um número. Um `recipes.json` sem nenhuma marcada é recusado: é a extração antiga, com quantidades erradas.
+- Os lugares de produção vêm dos `products` de cada node. O `gatherNodes` do item também cita nodes que produzem outra coisa.
+- As cores (`<PAColor...>`) saem dos textos. O nome de uma tecla vira `[tecla do jogo]`, e os outros marcadores são retirados, porque só o jogo sabe preenchê-los.
+
 ## Fontes
 
 - **Nomes:** Arsha, `GET https://api.arsha.io/v2/sa/market?lang={pt|en}`, só itens negociáveis.

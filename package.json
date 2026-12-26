@@ -9,6 +9,7 @@
     "down": "docker compose down",
     "db:logs": "docker compose logs -f db",
     "db:migrate": "scripts/dev.sh db-migrate",
+    "db:import-game": "scripts/dev.sh db-import-game",
     "db:psql": "docker compose exec db psql -U bdo -d bdo",
     "dev": "scripts/dev.sh all",
     "dev:api": "scripts/dev.sh api",
