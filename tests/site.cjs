@@ -190,7 +190,7 @@ const tests = {
     for (let i = 0; i < 20 && !names.at(-1)?.startsWith('Minério 2000'); i++) {
       await key('Tab', 9)
       const [name, outline] = await run(`[document.activeElement.innerText,(s=>s.outlineStyle+' '+s.outlineWidth+' '+s.outlineColor)(getComputedStyle(document.activeElement))]`)
-      assert.equal(outline, 'solid 2px rgb(241, 244, 248)', `Foco invisível em ${name}`)
+      assert.equal(outline, 'solid 2px rgb(254, 254, 245)', `Foco invisível em ${name}`)
       names.push(name)
     }
     await key('Enter', 13, '\r')

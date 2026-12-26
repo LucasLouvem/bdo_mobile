@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from 'react';
 
 import { load, LOADING, type Loadable } from './loadable';
@@ -16,11 +17,13 @@ type Session = {
   /** Só a primeira chamada consulta. */
   loadCategories: () => void;
   retryCategories: () => void;
-  /** Texto do campo de busca, acima de todas as telas. */
+  /** Texto do campo de busca, o mesmo em todas as telas que o mostram. */
   query: string;
   setQuery: (text: string) => void;
   /** Uma busca aberta põe o próprio nome no campo; ao fechar, volta o da anterior. */
   openSearch: (name: string) => () => void;
+  /** A pessoa apagou o texto da busca que se fechou: o campo seguinte recebe o cursor. */
+  typingRef: RefObject<boolean>;
   searching: boolean;
   setSearching: (searching: boolean) => void;
   /** Itens já vistos em uma lista: a ficha mostra nome e imagem antes da resposta da API. */
@@ -41,6 +44,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [categories, setCategories] = useState<Loadable<Category[]>>(LOADING);
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
+  const typingRef = useRef(false);
   const requested = useRef(false);
   const searches = useRef<{ name: string }[]>([]);
   const items = useRef(new Map<number, SearchItem>());
@@ -77,6 +81,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       query,
       setQuery,
       openSearch,
+      typingRef,
       searching,
       setSearching,
       remember,

@@ -1,11 +1,12 @@
 import { useLocalSearchParams } from 'expo-router';
-import { ScrollView } from 'react-native';
+import { ScrollView, View } from 'react-native';
 
 import { itemIdOf, single } from './addresses';
 import { PageHead } from './Document';
 import { ItemDetail } from './ItemDetail';
 import { useNavigate } from './navigation';
 import { NotFound } from './NotFound';
+import { BackButton } from './parts';
 import { ScreenFailure } from './ScreenFailure';
 import { useSession } from './session';
 import { sheetFailure, useSheet } from './sheet';
@@ -36,14 +37,15 @@ function Item({ id }: { id: number }) {
   return (
     <>
       <PageHead title={name} description={about} />
+      <View style={styles.topBar}>
+        <BackButton onPress={goBack} />
+      </View>
       <ScrollView
         style={styles.keepScroll}
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.sheet}
       >
         <ItemDetail
           sheet={sheet}
-          onBack={goBack}
           onOpen={openItem}
           onRetryInfo={() => retry('info')}
           onRetrySources={() => retry('sources')}

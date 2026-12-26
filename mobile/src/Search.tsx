@@ -10,6 +10,7 @@ import { searchItems, type SearchItem, type SearchResults } from './market';
 import { useNavigate } from './navigation';
 import { Failure, ItemList, LinkButton, Loading } from './parts';
 import { ScreenFailure } from './ScreenFailure';
+import { SearchForm } from './SearchForm';
 import { useSession } from './session';
 import { styles } from './styles';
 
@@ -98,26 +99,30 @@ function SearchList({
       items={items.slice(0, search.visible)}
       onOpen={onOpen}
       ListHeaderComponent={
-        <View accessibilityLiveRegion="polite">
-          {search.results.status === 'loading' && <Loading label="Buscando itens" />}
-          {search.results.status === 'error' && (
-            <Failure error={search.results.error} onRetry={onRetry} />
-          )}
-          {search.results.status === 'success' && (
-            <Text style={styles.muted}>{resultsMessage(items.length)}</Text>
-          )}
-          {search.results.status === 'success' && search.results.value.incomplete && (
-            <>
-              <Text style={styles.message}>Alguns itens podem não aparecer nesta busca.</Text>
-              <LinkButton label="Tentar de novo" onPress={onRetry} />
-            </>
-          )}
+        <View style={styles.listHeader}>
+          <SearchForm />
+          <View accessibilityLiveRegion="polite">
+            {search.results.status === 'loading' && <Loading label="Buscando itens" />}
+            {search.results.status === 'error' && (
+              <Failure error={search.results.error} onRetry={onRetry} />
+            )}
+            {search.results.status === 'success' && (
+              <Text style={styles.muted}>{resultsMessage(items.length)}</Text>
+            )}
+            {search.results.status === 'success' && search.results.value.incomplete && (
+              <>
+                <Text style={styles.message}>Alguns itens podem não aparecer nesta busca.</Text>
+                <LinkButton label="Tentar de novo" onPress={onRetry} />
+              </>
+            )}
+          </View>
         </View>
       }
       ListFooterComponent={
         remaining > 0 ? (
           <LinkButton
             label={`Mostrar mais (${formatNumber(remaining)} restantes)`}
+            centered
             onPress={onShowMore}
           />
         ) : undefined

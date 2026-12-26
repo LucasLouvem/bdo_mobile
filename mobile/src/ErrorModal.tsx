@@ -5,13 +5,14 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   View,
   type HostInstance,
 } from 'react-native';
 
 import { canRetry, errorTitle, type AppError } from './errors';
+import { Icon } from './Icon';
+import { styles } from './styles';
 import { colors } from './theme';
 
 /** Falha que impede o que a pessoa pediu. O voltar do Android chega por onRequestClose. */
@@ -43,15 +44,16 @@ export function ErrorModal({
       onRequestClose={onClose}
     >
       <View style={styles.backdrop}>
-        <View style={styles.card} accessibilityViewIsModal>
-          <ScrollView style={styles.scroll}>
-            <View ref={alert} style={styles.texts} accessible accessibilityRole="alert">
-              <Text style={styles.title}>{errorTitle(error)}</Text>
-              <Text style={styles.message}>{error.message}</Text>
-              <Text style={styles.message}>{error.action}</Text>
+        <View style={styles.modal} accessibilityViewIsModal>
+          <ScrollView style={styles.modalScroll}>
+            <View ref={alert} style={styles.modalTexts} accessible accessibilityRole="alert">
+              <Icon name="aviso" size={56} color={colors.gold} />
+              <Text style={styles.modalTitle}>{errorTitle(error)}</Text>
+              <Text style={styles.modalText}>{error.message}</Text>
+              <Text style={styles.modalText}>{error.action}</Text>
             </View>
           </ScrollView>
-          <View style={styles.buttons}>
+          <View style={styles.modalButtons}>
             {retry ? (
               <>
                 <ModalButton label="Tentar de novo" primary onPress={onRetry} />
@@ -81,51 +83,15 @@ function ModalButton({
 }) {
   return (
     <Pressable
-      style={({ pressed }) => [styles.button, primary && styles.primary, pressed && styles.dimmed]}
+      style={({ pressed }) => [
+        styles.modalButton,
+        primary && styles.modalPrimary,
+        pressed && styles.dimmed,
+      ]}
       onPress={onPress}
       accessibilityRole="button"
     >
-      <Text style={[styles.buttonText, primary && styles.primaryText]}>{label}</Text>
+      <Text style={[styles.modalButtonText, primary && styles.modalPrimaryText]}>{label}</Text>
     </Pressable>
   );
 }
-
-const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    padding: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(0, 0, 0, 0.7)',
-  },
-  card: {
-    width: '100%',
-    maxWidth: 420,
-    maxHeight: '100%',
-    padding: 20,
-    gap: 20,
-    borderRadius: 16,
-    backgroundColor: colors.surface,
-  },
-  // Com letra grande, o texto rola e os botões continuam à vista.
-  scroll: { flexGrow: 0, flexShrink: 1 },
-  texts: { gap: 8 },
-  title: { color: colors.text, fontSize: 20, fontWeight: '700' },
-  message: { color: colors.text, fontSize: 16 },
-  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  button: {
-    minHeight: 48,
-    flexGrow: 1,
-    paddingHorizontal: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 10,
-  },
-  primary: { borderColor: colors.accent, backgroundColor: colors.accent },
-  dimmed: { opacity: 0.6 },
-  buttonText: { color: colors.text, fontSize: 16, fontWeight: '700' },
-  primaryText: { color: colors.background },
-  code: { color: colors.muted, fontSize: 12 },
-});

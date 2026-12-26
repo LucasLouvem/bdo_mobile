@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Text } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { AddressLink } from './AddressLink';
 import { itemAddress } from './addresses';
 import { formatNumber } from './format';
+import { Icon } from './Icon';
 import { load, LOADING, type Loadable } from './loadable';
 import {
   fetchVersions,
@@ -36,15 +37,18 @@ export function Versions({ info, onOpen }: { info: ItemInfo; onOpen: (item: Sear
       {versions.map((version, index) => (
         <AddressLink
           key={version.id}
-          style={({ pressed }) => [styles.card, pressed && styles.dimmed]}
+          style={({ pressed }) => [styles.version, pressed && styles.dimmed]}
           address={itemAddress(version)}
           onPress={() => onOpen(version)}
         >
-          <Text style={styles.cardTitle}>Versão {index + 2}</Text>
-          <Text style={styles.muted}>
-            {version.tradable ? 'Negociada no mercado' : 'Fora do mercado'}
-          </Text>
-          <VersionDifferences current={info} version={version} />
+          <View style={styles.optionText}>
+            <Text style={styles.optionName}>Versão {index + 2}</Text>
+            <Text style={styles.detail}>
+              {version.tradable ? 'Negociada no mercado' : 'Fora do mercado'}
+            </Text>
+            <VersionDifferences current={info} version={version} />
+          </View>
+          <Icon name="seta" />
         </AddressLink>
       ))}
       {loading && <Loading label="Carregando versões" />}
@@ -74,11 +78,11 @@ function VersionDifferences({ current, version }: { current: ItemInfo; version: 
   const after = comparable(version);
   // Sem dados, ou com os de outra fonte, não dá para afirmar que é igual nem diferente.
   if (version.source !== current.source || Object.keys(after).length === 0) {
-    return <Text style={styles.muted}>Sem atributos para comparar</Text>;
+    return <Text style={styles.detail}>Sem atributos para comparar</Text>;
   }
   const labels = [...new Set([...Object.keys(after), ...Object.keys(before)])];
   const changed = labels.filter((label) => before[label] !== after[label]);
-  if (changed.length === 0) return <Text style={styles.muted}>Mesmos dados desta ficha</Text>;
+  if (changed.length === 0) return <Text style={styles.detail}>Mesmos dados desta ficha</Text>;
   return changed.map((label) => (
     <Row key={label} label={label} value={after[label] ?? 'Não informado'} />
   ));

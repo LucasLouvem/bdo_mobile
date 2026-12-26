@@ -6,7 +6,7 @@ O app abre com os itens mais vendidos e uma faixa de categorias. A lista cresce 
 
 O usuário digita o nome em português ou inglês, toca em Buscar, escolhe um item da lista e vê a ficha (imagem, categoria, descrição, atributos, classes e origem dos dados), a receita e o mercado. Cada parte carrega em separado: se uma falhar, as outras continuam.
 
-Se fabricar o item pode render outro, a seção Subprodutos o mostra; na ficha do subproduto, a receita indica o item principal. Tocar em um ingrediente, subproduto ou principal abre a ficha dele. Voltar, na tela ou no Android, retorna à ficha anterior, em qualquer profundidade, e depois à lista, na mesma posição e sem consultar de novo. Na tela de resultados, o botão voltar do Android limpa a busca. O app não grava nada no aparelho.
+Se fabricar o item pode render outro, a seção Subprodutos o mostra; na ficha do subproduto, a receita indica o item principal. Tocar em um ingrediente, subproduto ou principal abre a ficha dele. Voltar, na tela ou no Android, retorna à ficha anterior, em qualquer profundidade, e depois à lista, na mesma posição e sem consultar de novo. Na tela de resultados, o botão voltar do Android limpa a busca. O campo de busca fica no início, nas categorias e nos resultados, e rola com a lista; a ficha só tem Voltar no topo. O app não grava nada no aparelho.
 
 O ID do item só circula entre o app e a API: não aparece na tela nem é pedido ao usuário.
 
@@ -68,15 +68,27 @@ Na Vercel, a pasta de saída é `dist`, a partir de `mobile/`, e a regra que faz
 
 Arquivos existentes têm prioridade sobre a regra. Em outra hospedagem, use a equivalente: sem arquivo, devolver o `index.html`.
 
+## Aparência
+
+O tema é escuro, com dourado, e vale para o app e o site. Tudo sai de `src/theme.ts`. A cor de fundo se repete, por exigência das ferramentas, em `app.json` (abertura do app e tema do site) e em `public/index.html` (a página não abre em branco); um teste reprova se elas divergirem.
+
+- Fonte: Reddit Sans, da Reddit Inc., licença SIL Open Font License 1.1, em `assets/fonts/OFL.txt`. São três pesos embutidos no app e no site; nada é baixado de terceiros. No celular, se a fonte falhar ou passar de 2 segundos, o app abre com a do sistema.
+- Ícones: PNG próprios, brancos, em `assets/icons/` (1x, 2x e 3x). O app os pinta com a cor do tema.
+- Degradê: `backgroundImage` do React Native, sem pacote.
+- Seta à direita só no que abre uma ficha.
+- Com letra grande, os textos quebram em mais linhas, a imagem da ficha vai para cima do nome e o botão Buscar desce. Títulos grandes crescem até 1,4 vez.
+
+As imagens do jogo têm cerca de 44 px de lado; ampliadas, ficam menos nítidas.
+
 ## Tela larga, teclado e mouse
 
-As medidas ficam em `src/theme.ts`. A lista usa de uma a três colunas, conforme a largura, e a ficha usa duas a partir de 900 px. O conteúdo tem até 1.200 px e fica no centro. Um celular em pé tem sempre uma coluna; um tablet largo segue a mesma regra do site.
+A lista usa de uma a três colunas, conforme a largura, e a ficha usa duas a partir de 900 px. O conteúdo tem até 1.200 px e fica no centro. Um celular em pé tem sempre uma coluna; um tablet largo segue a mesma regra do site.
 
 No site, itens e categorias são links: Ctrl, Shift, Cmd ou o botão do meio abrem outra aba. O foco do teclado tem contorno, Enter busca e Esc fecha o modal. O site não grava nada no navegador.
 
 ## Estrutura
 
-- `src/app/`: só os arquivos de rota do Expo Router. `_layout.tsx` monta a pilha de telas com o campo de busca fixo acima. A tela coberta continua montada, o que preserva a posição da rolagem ao voltar.
+- `src/app/`: só os arquivos de rota do Expo Router. `_layout.tsx` espera a fonte e monta a pilha de telas. A tela coberta continua montada, o que preserva a posição da rolagem ao voltar.
 - `src/addresses.ts`: monta e lê os endereços.
 - `src/navigation.ts`: os caminhos entre as telas, como abrir uma ficha, voltar e fechar a busca.
 - `src/session.tsx`: o que as telas dividem: categorias, texto do campo de busca e itens já vistos.
@@ -84,7 +96,7 @@ No site, itens e categorias são links: Ctrl, Shift, Cmd ou o botão do meio abr
 - `src/ItemScreen.tsx` e `src/sheet.ts`: a tela da ficha e a carga de cada parte dela.
 - `src/NotFound.tsx`: a página não encontrada.
 - `src/ItemDetail.tsx`: a ficha, com as seções em `Facts.tsx` (dados e preços), `Sources.tsx`, `Recipes.tsx` e `Versions.tsx`.
-- `src/parts.tsx` e `src/styles.ts`: componentes e estilos usados por mais de uma tela.
+- `src/parts.tsx`: componentes usados por mais de uma tela.
 - `src/loadable.ts` e `src/format.ts`: estado de uma consulta e formatos de número e data.
 - `src/market.ts`: chamadas à API, validação da URL e das respostas.
 - `src/errors.ts`: o erro único do app (`type`, `message`, `action`, `statusCode`), os que nascem no aparelho, os títulos e quando vale repetir.
@@ -92,7 +104,10 @@ No site, itens e categorias são links: Ctrl, Shift, Cmd ou o botão do meio abr
 - `src/layout.ts`: o que muda com a largura da janela.
 - `src/AddressLink.tsx`: link no site, botão no aparelho.
 - `src/Document.web.tsx`: título, descrição e contorno do foco, só no site.
-- `src/theme.ts`: as cores e as medidas.
+- `src/theme.ts`: cores, medidas, fontes e raios. Nenhum outro arquivo os define, e um teste confere isso.
+- `src/styles.ts`: os estilos, feitos só com os valores do tema.
+- `src/fonts.ts` e `src/Icon.tsx`: a fonte e os ícones embutidos.
+- `src/SearchForm.tsx`: nome do site, título e campo de busca.
 
 O contrato da API está em [`../api/README.md`](../api/README.md#contratos). O app desiste após 25 segundos na busca, na ficha, na receita e nas versões, e 12 nos preços. Os prazos da API são menores (cerca de 20 e 8), para que o erro dela chegue primeiro. A primeira busca é a mais lenta, porque a API baixa as listas do mercado.
 
@@ -110,4 +125,4 @@ Registros com os mesmos nomes formam uma linha. A ficha dá acesso aos outros em
 
 Um `iconUrl` que começa com `/` é completado com o endereço da API. Sem imagem, ou se ela falhar, aparece um ícone padrão. Um ingrediente sem quantidade conhecida mostra “Quantidade não informada”, e o aprimoramento exigido fica ao lado do nome. Os tipos de receita usam os termos listados em [`../api/README.md`](../api/README.md#termos-em-português); um tipo desconhecido aparece como Produção. Quando um ingrediente aceita substitutos, o cartão os lista separados por “ou”, e cada um abre a própria ficha. Cartões do mesmo tipo são numerados. A receita feita em oficina mostra o nome dela no lugar do tipo.
 
-O aviso de projeto de fãs fica no início da lista Todos.
+O aviso de projeto de fãs fica no fim da lista Todos e no fim de cada ficha.

@@ -14,24 +14,22 @@ import {
 import { AddressLink } from './AddressLink';
 import { itemAddress } from './addresses';
 import { canRetry, type AppError } from './errors';
+import { Icon } from './Icon';
 import { useLayout } from './layout';
 import { imageAddress, type Filter, type SearchItem } from './market';
 import { styles } from './styles';
-import { colors } from './theme';
+import { colors, sizes } from './theme';
 
 export function Filters({
   label,
   options,
   selected,
-  inset = true,
   address,
   onSelect,
 }: {
   label: string;
   options: Filter[];
   selected: string;
-  /** Falso dentro da lista, que já tem a própria margem. */
-  inset?: boolean;
   address: (key: string) => string;
   onSelect: (key: string) => void;
 }) {
@@ -61,7 +59,7 @@ export function Filters({
   });
   if (wrapped) {
     return (
-      <View style={[styles.filtersContent, styles.filtersWrapped, inset && styles.inset]} {...group}>
+      <View style={styles.filtersWrapped} {...group}>
         {filters}
       </View>
     );
@@ -71,7 +69,7 @@ export function Filters({
       horizontal
       showsHorizontalScrollIndicator={false}
       style={styles.filters}
-      contentContainerStyle={[styles.filtersContent, inset && styles.inset]}
+      contentContainerStyle={styles.filtersContent}
       {...group}
       keyboardShouldPersistTaps="handled"
     >
@@ -81,7 +79,7 @@ export function Filters({
 }
 
 export function Loading({ label }: { label: string }) {
-  return <ActivityIndicator color={colors.accent} size="large" accessibilityLabel={label} />;
+  return <ActivityIndicator color={colors.gold} size="large" accessibilityLabel={label} />;
 }
 
 /** Aviso no local da falha. O botão só aparece quando repetir pode resolver. */
@@ -95,28 +93,54 @@ export function Failure({
   onRetry: () => void;
 }) {
   return (
-    <View>
-      {title && <Text style={styles.error}>{title}</Text>}
-      <Text style={title ? styles.muted : styles.error}>{`${error.message} ${error.action}`}</Text>
-      {canRetry(error) && <LinkButton label="Tentar de novo" onPress={onRetry} />}
+    <View style={styles.failure}>
+      <Icon name="aviso" size={28} color={colors.gold} />
+      <View style={styles.failureText}>
+        {title && <Text style={styles.failureTitle}>{title}</Text>}
+        <Text style={styles.failureMessage}>{`${error.message} ${error.action}`}</Text>
+        {canRetry(error) && (
+          <View style={styles.failureLink}>
+            <LinkButton label="Tentar de novo" onPress={onRetry} />
+          </View>
+        )}
+      </View>
     </View>
   );
 }
 
 export function LinkButton({
   label,
+  centered = false,
   onPress,
 }: {
   label: string;
+  centered?: boolean;
   onPress: () => void;
 }) {
   return (
     <Pressable
-      style={({ pressed }) => [styles.link, pressed && styles.dimmed]}
+      style={({ pressed }) => [
+        styles.link,
+        centered && styles.linkCentered,
+        pressed && styles.dimmed,
+      ]}
       onPress={onPress}
       accessibilityRole="button"
     >
       <Text style={styles.linkText}>{label}</Text>
+    </Pressable>
+  );
+}
+
+export function BackButton({ onPress }: { onPress: () => void }) {
+  return (
+    <Pressable
+      style={({ pressed }) => [styles.back, pressed && styles.dimmed]}
+      onPress={onPress}
+      accessibilityRole="button"
+    >
+      <Icon name="voltar" />
+      <Text style={styles.backText}>Voltar</Text>
     </Pressable>
   );
 }
@@ -133,9 +157,16 @@ export function TextLink({
   );
 }
 
+/** Um título já grande não precisa dobrar de tamanho; isto evita partir palavras. */
+export const LARGE_TITLE = 1.4;
+
 export function SectionTitle({ children }: { children: string }) {
   return (
-    <Text style={styles.section} accessibilityRole="header">
+    <Text
+      style={styles.section}
+      accessibilityRole="header"
+      maxFontSizeMultiplier={LARGE_TITLE}
+    >
       {children}
     </Text>
   );
@@ -191,11 +222,12 @@ function ResultRow({ item, onPress }: { item: SearchItem; onPress: () => void })
       address={itemAddress(item)}
       onPress={onPress}
     >
-      <ItemImage uri={item.iconUrl ?? null} size={44} />
+      <ItemImage uri={item.iconUrl ?? null} size={sizes.listImage} />
       <View style={styles.optionText}>
-        <Text style={styles.cardTitle}>{item.name}</Text>
-        {item.nameEn !== item.name && <Text style={styles.muted}>{item.nameEn}</Text>}
+        <Text style={styles.optionName}>{item.name}</Text>
+        {item.nameEn !== item.name && <Text style={styles.optionNameEn}>{item.nameEn}</Text>}
       </View>
+      <Icon name="seta" />
     </AddressLink>
   );
 }
@@ -216,18 +248,40 @@ export function ItemImage({ uri, size }: { uri: string | null; size: number }) {
       ) : (
         <View
           testID="icone-padrao"
-          style={[styles.defaultIcon, { width: size * 0.4, height: size * 0.4 }]}
+          style={[styles.defaultIcon, { width: size * sizes.defaultIcon, height: size * sizes.defaultIcon }]}
         />
       )}
     </View>
   );
 }
 
-export function Row({ label, value, highlight }: { label: string; value: string; highlight?: boolean }) {
+/** Nome e valor. Quando não cabem lado a lado, o valor desce. */
+export function Row({
+  label,
+  value,
+  divided = false,
+}: {
+  label: string;
+  value: string;
+  divided?: boolean;
+}) {
   return (
-    <View style={styles.row} accessible accessibilityLabel={`${label}: ${value}`}>
-      <Text style={styles.muted}>{label}</Text>
-      <Text style={[styles.value, highlight && styles.highlight]}>{value}</Text>
+    <View
+      style={[styles.row, divided && styles.divided]}
+      accessible
+      accessibilityLabel={`${label}: ${value}`}
+    >
+      <Text style={styles.rowText}>{label}</Text>
+      <Text style={styles.value}>{value}</Text>
     </View>
+  );
+}
+
+export function FanNotice() {
+  return (
+    <Text style={styles.fanNotice}>
+      Projeto de fãs, sem vínculo com a Pearl Abyss. Black Desert e seu conteúdo pertencem à Pearl
+      Abyss.
+    </Text>
   );
 }

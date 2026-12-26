@@ -3,7 +3,7 @@ import { Text, View } from 'react-native';
 
 import { formatDate, formatNumber, silver } from './format';
 import type { Enhancement, ItemInfo } from './market';
-import { LinkButton, Row } from './parts';
+import { LARGE_TITLE, LinkButton, Row } from './parts';
 import { styles } from './styles';
 
 export function ItemFacts({ info }: { info: ItemInfo }) {
@@ -16,24 +16,23 @@ export function ItemFacts({ info }: { info: ItemInfo }) {
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Outros efeitos</Text>
           {effects.map((effect) => (
-            <Text key={effect} style={styles.message}>
-              {effect}
-            </Text>
+            <View key={effect} style={[styles.line, styles.divided]}>
+              <Text style={styles.rowText}>{effect}</Text>
+            </View>
           ))}
         </View>
       )}
       {rows.length > 0 && (
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Atributos</Text>
+        <View style={styles.rows}>
           {rows.map(([label, value]) => (
-            <Row key={label} label={label} value={value} />
+            <Row key={label} label={label} value={value} divided />
           ))}
         </View>
       )}
       {classes.length > 0 && (
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Classes</Text>
-          <Text style={styles.message}>{classes.join(', ')}</Text>
+          <Text style={[styles.classes, styles.divided]}>{classes.join(', ')}</Text>
         </View>
       )}
       {source && <Text style={styles.note}>{`Fonte: ${source}`}</Text>}
@@ -68,19 +67,29 @@ function Description({ text }: { text: string }) {
 }
 
 export function EnhancementCard({ entry }: { entry: Enhancement }) {
+  const rows: [string, string][] = [
+    ['Em estoque', formatNumber(entry.currentStock)],
+    ['Preço mínimo', silver(entry.priceMin)],
+    ['Preço máximo', silver(entry.priceMax)],
+    ['Total de vendas', formatNumber(entry.totalTrades)],
+    ['Última venda', entry.lastSoldPrice === null ? 'Sem registro' : silver(entry.lastSoldPrice)],
+  ];
+  if (entry.lastSoldAt !== null) rows.push(['Vendido em', formatDate(entry.lastSoldAt)]);
+  const price = silver(entry.basePrice);
   return (
-    <View style={styles.card}>
-      {entry.maxEnhance > 0 && <Text style={styles.cardTitle}>{enhancementLabel(entry)}</Text>}
-      <Row label="Preço base" value={silver(entry.basePrice)} highlight />
-      <Row label="Em estoque" value={formatNumber(entry.currentStock)} />
-      <Row label="Preço mínimo" value={silver(entry.priceMin)} />
-      <Row label="Preço máximo" value={silver(entry.priceMax)} />
-      <Row label="Total de vendas" value={formatNumber(entry.totalTrades)} />
-      <Row
-        label="Última venda"
-        value={entry.lastSoldPrice === null ? 'Sem registro' : silver(entry.lastSoldPrice)}
-      />
-      {entry.lastSoldAt !== null && <Row label="Vendido em" value={formatDate(entry.lastSoldAt)} />}
+    <View style={styles.enhancement}>
+      {entry.maxEnhance > 0 && <Text style={styles.recipeType}>{enhancementLabel(entry)}</Text>}
+      <View style={styles.priceCard} accessible accessibilityLabel={`Preço base: ${price}`}>
+        <Text style={styles.priceLabel}>Preço base</Text>
+        <Text style={styles.price} maxFontSizeMultiplier={LARGE_TITLE}>
+          {price}
+        </Text>
+      </View>
+      <View style={styles.card}>
+        {rows.map(([label, value], index) => (
+          <Row key={label} label={label} value={value} divided={index > 0} />
+        ))}
+      </View>
     </View>
   );
 }

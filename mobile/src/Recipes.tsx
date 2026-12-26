@@ -4,9 +4,11 @@ import { Text, View } from 'react-native';
 import { AddressLink } from './AddressLink';
 import { itemAddress } from './addresses';
 import { formatNumber } from './format';
+import { Icon } from './Icon';
 import type { ItemRef, Recipe, SearchItem } from './market';
 import { ItemImage, LinkButton, TextLink } from './parts';
 import { styles } from './styles';
+import { sizes } from './theme';
 
 /** O item citado, como a ficha dele o recebe. */
 function toItem({ id, name, nameEn, iconUrl }: ItemRef): SearchItem {
@@ -58,27 +60,29 @@ export function RecipeList({
   return (
     <>
       {recipes.slice(0, shown).map((recipe, position) => (
-        <View key={recipe.ids[0]} style={styles.card}>
-          <Text style={styles.cardTitle}>{titles[position]}</Text>
+        <View key={recipe.ids[0]} style={[styles.recipe, position === 0 && styles.firstRecipe]}>
+          <Text style={styles.recipeType}>{titles[position]}</Text>
           {recipe.byproductOf && <Principal itemRef={recipe.byproductOf} onOpen={onOpen} />}
           {recipe.ingredients.some(({ quantity }) => quantity === null) && (
             <Text style={styles.muted}>Quantidade não informada</Text>
           )}
-          {recipe.ingredients.map((ingredient, index) => (
-            <Fragment key={index}>
-              {[ingredient, ...(ingredient.alternatives ?? [])].map((option, choice) => (
-                <Fragment key={choice}>
-                  {choice > 0 && <Text style={styles.or}>ou</Text>}
-                  <ItemRefRow
-                    itemRef={option}
-                    quantity={ingredient.quantity}
-                    level={ingredient.level}
-                    onOpen={onOpen}
-                  />
-                </Fragment>
-              ))}
-            </Fragment>
-          ))}
+          <View style={styles.ingredients}>
+            {recipe.ingredients.map((ingredient, index) => (
+              <Fragment key={index}>
+                {[ingredient, ...(ingredient.alternatives ?? [])].map((option, choice) => (
+                  <Fragment key={choice}>
+                    {choice > 0 && <Text style={styles.or}>ou</Text>}
+                    <ItemRefRow
+                      itemRef={option}
+                      quantity={ingredient.quantity}
+                      level={ingredient.level}
+                      onOpen={onOpen}
+                    />
+                  </Fragment>
+                ))}
+              </Fragment>
+            ))}
+          </View>
         </View>
       ))}
       {recipes.length > shown && (
@@ -117,13 +121,14 @@ export function ItemRefRow({
       address={itemAddress(item)}
       onPress={() => onOpen(item)}
     >
-      <ItemImage uri={item.iconUrl ?? null} size={36} />
+      <ItemImage uri={item.iconUrl ?? null} size={sizes.ingredientImage} />
       <View style={styles.optionText}>
-        <Text style={styles.linkText}>{item.name}</Text>
-        {item.nameEn !== item.name && <Text style={styles.muted}>{item.nameEn}</Text>}
-        {level !== null && <Text style={styles.muted}>{`Aprimoramento +${level}`}</Text>}
+        <Text style={styles.ingredientName}>{item.name}</Text>
+        {item.nameEn !== item.name && <Text style={styles.detail}>{item.nameEn}</Text>}
+        {level !== null && <Text style={styles.detail}>{`Aprimoramento +${level}`}</Text>}
       </View>
-      {quantity !== null && <Text style={styles.value}>{formatNumber(quantity)}×</Text>}
+      {quantity !== null && <Text style={styles.quantity}>{formatNumber(quantity)}×</Text>}
+      <Icon name="seta" />
     </AddressLink>
   );
 }

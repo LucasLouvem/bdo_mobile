@@ -4,7 +4,7 @@ import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { FocusStyle } from '../Document';
-import { SearchForm } from '../SearchForm';
+import { useAppFonts } from '../fonts';
 import { SessionProvider } from '../session';
 import { styles } from '../styles';
 
@@ -12,17 +12,16 @@ import { styles } from '../styles';
 export const unstable_settings = { anchor: 'index' };
 
 export default function RootLayout() {
+  const ready = useAppFonts();
+  if (!ready) return <View style={styles.screen} />;
   return (
     <SessionProvider>
       <FocusStyle />
       <StatusBar style="light" />
       <SafeAreaView style={styles.screen}>
-        <SearchForm />
-        <View style={styles.screens}>
-          <Stack
-            screenOptions={{ headerShown: false, animation: 'none', contentStyle: styles.screen }}
-          />
-        </View>
+        <Stack
+          screenOptions={{ headerShown: false, animation: 'none', contentStyle: styles.screen }}
+        />
       </SafeAreaView>
     </SessionProvider>
   );

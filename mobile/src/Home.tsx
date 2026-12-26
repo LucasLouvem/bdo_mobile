@@ -14,8 +14,9 @@ import {
 } from './market';
 import { useNavigate } from './navigation';
 import { NotFound } from './NotFound';
-import { Failure, Filters, ItemList, Loading } from './parts';
+import { FanNotice, Failure, Filters, ItemList, Loading } from './parts';
 import { ScreenFailure } from './ScreenFailure';
+import { SearchForm } from './SearchForm';
 import { useSession } from './session';
 import { styles } from './styles';
 
@@ -166,7 +167,42 @@ function HomeList({
   onOpen: (item: SearchItem) => void;
 }) {
   return (
-    <>
+    <ItemList
+      ref={list}
+      testID="categorias"
+      items={home.items}
+      onOpen={onOpen}
+      ListHeaderComponent={<HomeHeader home={home} categories={categories} onChoose={onChoose} />}
+      ListFooterComponent={
+        <HomeFooter
+          home={home}
+          categoriesError={categories.status === 'error' ? categories.error : null}
+          onRetry={onRetry}
+        />
+      }
+      onEndReached={onLoadMore}
+    />
+  );
+}
+
+const ALL_SUBS = 'tudo';
+
+function HomeHeader({
+  home,
+  categories,
+  onChoose,
+}: {
+  home: Home;
+  categories: Loadable<Category[]>;
+  onChoose: (category: string, sub: string | null) => void;
+}) {
+  const subs =
+    categories.status === 'success'
+      ? (categories.value.find(({ key }) => key === home.category)?.subs ?? [])
+      : [];
+  return (
+    <View style={styles.listHeader}>
+      <SearchForm />
       {categories.status === 'success' && (
         <Filters
           label="Categorias"
@@ -176,60 +212,13 @@ function HomeList({
           onSelect={(key) => onChoose(key, null)}
         />
       )}
-      <ItemList
-        ref={list}
-        testID="categorias"
-        items={home.items}
-        onOpen={onOpen}
-        ListHeaderComponent={
-          <HomeHeader
-            home={home}
-            categories={categories}
-            onSelectSub={(sub) => onChoose(home.category, sub)}
-          />
-        }
-        ListFooterComponent={
-          <HomeFooter
-            home={home}
-            categoriesError={categories.status === 'error' ? categories.error : null}
-            onRetry={onRetry}
-          />
-        }
-        onEndReached={onLoadMore}
-      />
-    </>
-  );
-}
-
-const ALL_SUBS = 'tudo';
-const FAN_NOTICE =
-  'Projeto de fãs, sem vínculo com a Pearl Abyss. Black Desert e seu conteúdo pertencem à Pearl Abyss.';
-
-function HomeHeader({
-  home,
-  categories,
-  onSelectSub,
-}: {
-  home: Home;
-  categories: Loadable<Category[]>;
-  onSelectSub: (sub: string | null) => void;
-}) {
-  const subs =
-    categories.status === 'success'
-      ? (categories.value.find(({ key }) => key === home.category)?.subs ?? [])
-      : [];
-  return (
-    <View style={styles.result}>
-      {/* No topo: a lista cresce ao rolar, e no fim dela quase ninguém o veria. */}
-      {home.category === ALL && <Text style={styles.note}>{FAN_NOTICE}</Text>}
       {subs.length > 0 && (
         <Filters
           label="Tipos"
           options={[{ key: ALL_SUBS, name: 'Tudo' }, ...subs]}
           selected={home.sub ?? ALL_SUBS}
-          inset={false}
           address={(key) => categoryAddress(home.category, key === ALL_SUBS ? null : key)}
-          onSelect={(key) => onSelectSub(key === ALL_SUBS ? null : key)}
+          onSelect={(key) => onChoose(home.category, key === ALL_SUBS ? null : key)}
         />
       )}
       {home.items.length > 0 && <Text style={styles.muted}>Mais vendidos primeiro</Text>}
@@ -247,10 +236,10 @@ function HomeFooter({
   onRetry: () => void;
 }) {
   return (
-    <View accessibilityLiveRegion="polite" style={styles.result}>
+    <View accessibilityLiveRegion="polite" style={styles.footer}>
       {home.status === 'loading' && <Loading label="Carregando itens" />}
       {home.status === 'ready' && home.offset >= home.total && (
-        <Text style={styles.muted}>
+        <Text style={styles.centeredNote}>
           {home.items.length > 0 ? 'Fim da lista' : 'Nenhum item nesta categoria.'}
         </Text>
       )}
@@ -265,6 +254,7 @@ function HomeFooter({
           />
         )
       )}
+      {home.category === ALL && <FanNotice />}
     </View>
   );
 }

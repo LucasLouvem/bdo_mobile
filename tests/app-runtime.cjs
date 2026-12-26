@@ -22,7 +22,7 @@ function simulate(modules) {
     }
     return original.apply(this, arguments)
   }
-  for (const image of ['.png', '.xml']) require.extensions[image] = module => { module.exports = 1 }
+  for (const image of ['.png', '.ttf', '.xml']) require.extensions[image] = module => { module.exports = 1 }
   for (const extension of ['.ts', '.tsx']) {
     require.extensions[extension] = (module, file) => {
       const source = fs.readFileSync(file, 'utf8')

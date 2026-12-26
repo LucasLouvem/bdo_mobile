@@ -11,6 +11,8 @@ require('node:net').Socket.prototype.connect=function(...args){
   sockets.push(args.flat().map(a=>a?.host??a?.path).find(Boolean)??'desconhecido')
   throw new Error('Rede bloqueada nos testes')
 }
+// [carregou, erro], como o useFonts devolve.
+let fonts=[true,null], windowSize={width:390,height:844,scale:2,fontScale:1}
 const backHandlers=new Set(), focused=[]
 const native = {StyleSheet:{create:x=>x}, Keyboard:{dismiss(){}}, Platform:{OS:'android'},
   AccessibilityInfo:{sendAccessibilityEvent(node,event){focused.push(event)}},
@@ -57,7 +59,7 @@ Object.assign(native,{
   StatusBar:{currentHeight:0}, useAnimatedValue:value=>React.useState(()=>new native.Animated.Value(value))[0],
   AppRegistry:{registerComponent(){}}, processColor:x=>x, UIManager:{}, NativeModules:{},
   I18nManager:{getConstants:()=>({isRTL:false}),isRTL:false}, PixelRatio:{get:()=>2},
-  useColorScheme:()=>'dark', useWindowDimensions:()=>({width:390,height:844,scale:2,fontScale:1}),
+  useColorScheme:()=>'dark', useWindowDimensions:()=>windowSize,
 })
 const insets={top:0,right:0,bottom:0,left:0}, frame={x:0,y:0,width:390,height:844}
 simulate({
@@ -70,7 +72,7 @@ simulate({
   'expo-glass-effect':{isLiquidGlassAvailable:()=>false},
   'expo-linking':{createURL:x=>x,unwrapDevLaunchURL:x=>x,addEventListener:()=>({remove(){}}),getLinkingURL:()=>null,parse:()=>({}),openURL:async()=>{}},
   'expo-constants':{default:{expoConfig:{},executionEnvironment:'standalone'}},
-  'expo-modules-core':{}, 'expo-status-bar':{StatusBar:()=>null},
+  'expo-modules-core':{}, 'expo-font':{useFonts:()=>fonts}, 'expo-status-bar':{StatusBar:()=>null},
   expo:{Platform:native.Platform,requireOptionalNativeModule:()=>null,requireNativeModule:()=>({}),requireNativeView:name=>name,addGlobalDomEventListener:()=>()=>{},registerRootComponent(){},isRunningInExpoGo:()=>false},
 })
 global.requestAnimationFrame=run=>setTimeout(run,0)
@@ -138,13 +140,23 @@ async function tap(pattern){
   assert.ok(button,'Botão ausente: '+pattern+' em '+text(ui.root))
   await act(async()=>{await button.props.onPress()})
 }
+// Imagens de itens; as outras são os ícones do app.
+const pictures=()=>all('Image').filter(image=>image.props.source?.uri)
+const field=()=>all('TextInput')[0]
 async function search(query){
-  await act(()=>ui.root.findByType('TextInput').props.onChangeText(query))
+  // A ficha não tem busca: volta até uma tela que tenha.
+  for(let i=0;i<20&&!field();i++) await tap(/^Voltar$/)
+  await act(()=>field().props.onChangeText(query))
   await tap(/Buscar/i)
   noIds()
 }
+async function clear(){
+  const button=all('Pressable').find(b=>b.props.accessibilityLabel==='Limpar busca')
+  assert.ok(button,'Limpar ausente')
+  await act(async()=>{await button.props.onPress()})
+}
 async function run(){
-  await act(async()=>{ui=create(React.createElement(Screen),{createNodeMock:({type})=>({type,measure(){}})})})
+  await act(async()=>{ui=create(React.createElement(Screen),{createNodeMock:({type})=>({type,measure(){},focus(){focused.push('campo')}})})})
   noIds()
   for(const query of ['Minério de Ferr','MINERIO DE FERR','IRON OR','Iron Ore']){
     calls.length=0
@@ -190,7 +202,7 @@ async function mount(t,address='/'){
   calls.length=0
   lists.mounts={}
   lists.scrolls=[]
-  await act(async()=>{ui=create(React.createElement(Screen,{address}),{createNodeMock:({type})=>({type,measure(){}})})})
+  await act(async()=>{ui=create(React.createElement(Screen,{address}),{createNodeMock:({type})=>({type,measure(){},focus(){focused.push('campo')}})})})
   t.after(async()=>{await act(()=>ui.unmount())})
   opened.length=0
   opened.push(...calls.splice(0))
@@ -207,7 +219,7 @@ test('Busca sem tutorial',async t=>{
 })
 test('Exemplo de nome no campo',async t=>{
   await mount(t)
-  assert.equal(ui.root.findByType('TextInput').props.placeholder,'Adaga Tuvala')
+  assert.equal(field().props.placeholder,'Nome do item')
 })
 for(const [icon,status] of [[info.iconUrl,404],[null,404],[info.iconUrl,502]]){
 test('Adaga Tuvala com mercado '+status+' e '+(icon?'imagem':'ícone ausente'),async t=>{
@@ -216,7 +228,7 @@ test('Adaga Tuvala com mercado '+status+' e '+(icon?'imagem':'ícone ausente'),a
   await mount(t)
   await search(dagger.name)
   assert.deepEqual(calls.map(c=>c.pathname),['/search'])
-  const thumbnail=all('Image').some(image=>image.props.source?.uri===icon)
+  const thumbnail=pictures().some(image=>image.props.source?.uri===icon)
   await tap(/Adaga Tuvala/)
   noIds()
   const shown=text(ui.root)
@@ -227,7 +239,7 @@ test('Adaga Tuvala com mercado '+status+' e '+(icon?'imagem':'ícone ausente'),a
   for(const name of info.classes) assert.ok(shown.includes(name),shown)
   assert.match(shown,/\bPA\b\s*:?\s*4\s*[-–]\s*6/)
   assert.match(shown,/\bPD\b\s*:?\s*4\b/)
-  const images=all('Image')
+  const images=pictures()
   if(icon) {
     assert.ok(thumbnail,'Miniatura ausente na busca')
     assert.ok(images.some(image=>image.props.source?.uri===icon))
@@ -296,7 +308,7 @@ function world(t,overrides={}){
 }
 const later=()=>{let release; const wait=new Promise(resolve=>{release=resolve}); return [wait,release]}
 const shown=()=>text(ui.root)
-const title=()=>all('Text').filter(n=>n.props.accessibilityRole==='header'&&n.children.join('')!=='Mercado Central')[0].children.join('')
+const title=()=>all('Text').filter(n=>n.props.accessibilityRole==='header'&&!['Guia BDO','Mercado Central'].includes(n.children.join('')))[0].children.join('')
 async function openBronze(t,overrides){
   const routes=world(t,overrides)
   await mount(t)
@@ -430,7 +442,7 @@ test('Quantidade desconhecida nunca vira número, e o aprimoramento fica junto d
 test('Texto longo mostra o começo e Ver mais; curto aparece inteiro',async t=>{
   const long='Sopa do jogo.\n\n'+'palavra '.repeat(60)+'fim do texto'
   const routes=await openBronze(t,{[`/items/${BRONZE}`]:[200,{...facts(BRONZE),description:long,effects:['EXP de Saúde +75'],source:'Dados do jogo na SA'}]})
-  assert.match(shown(),/Sopa do jogo\.[^]*palavra… Ver mais Outros efeitos EXP de Saúde \+75 Atributos/)
+  assert.match(shown(),/Sopa do jogo\.[^]*palavra… Ver mais Outros efeitos EXP de Saúde \+75 .*Peso 12 LT/)
   assert.match(shown(),/Fonte: Dados do jogo na SA/)
   assert.doesNotMatch(shown(),/fim do texto/)
   await tap(/^Ver mais$/)
@@ -462,7 +474,7 @@ test('Sem os dados do jogo, a ficha fica com o que o mercado tem e o aviso não 
 test('Imagem do jogo vem da API, e endereço estranho é recusado',async t=>{
   await openBronze(t,{[`/items/${BRONZE}/recipes`]:[200,[recipe(BRONZE,{...uses(COPPER,5),iconUrl:'/items/7/icon'})]],
     [`/items/${BRONZE}`]:[200,{...facts(BRONZE),iconUrl:'https://mock.invalid/mercado.png'}]})
-  assert.deepEqual(all('Image').map(n=>n.props.source.uri),['https://mock.invalid/mercado.png','https://mock.invalid/items/7/icon'])
+  assert.deepEqual(pictures().map(n=>n.props.source.uri),['https://mock.invalid/mercado.png','https://mock.invalid/items/7/icon'])
   for(const iconUrl of ['http://inseguro/x.png','//outro.invalid/x.png','javascript:1','']){
     await act(async()=>ui.unmount())
     await openBronze(t,{[`/items/${BRONZE}/recipes`]:[200,[recipe(BRONZE,{...uses(COPPER,5),iconUrl})]]})
@@ -470,11 +482,15 @@ test('Imagem do jogo vem da API, e endereço estranho é recusado',async t=>{
   }
 })
 
-test('Aviso de projeto de fãs aparece uma vez, só no início',async t=>{
+test('Aviso de projeto de fãs fica no fim da lista do início e no fim da ficha, uma vez em cada',async t=>{
   world(t,{'/browse':home([row(BRONZE)])})
   await mount(t)
   const notice=/Projeto de fãs, sem vínculo com a Pearl Abyss\. Black Desert e seu conteúdo pertencem à Pearl Abyss\./g
-  assert.equal(shown().match(notice)?.length,1)
+  const last=()=>{assert.equal(shown().match(notice)?.length,1); assert.match(shown(),/à Pearl Abyss\.$/)}
+  last()
+  await tap(/Barra de Bronze/)
+  last()
+  await tap(/^Voltar$/)
   await tap(/Materiais/)
   assert.doesNotMatch(shown(),notice)
 })
@@ -512,7 +528,7 @@ test('Ícone padrão sem imagem e quando a imagem falha',async t=>{
   await mount(t)
   await search('Bronze')
   assert.equal(icons(),1)
-  await act(async()=>all('Image')[0].props.onError())
+  await act(async()=>pictures()[0].props.onError())
   assert.equal(icons(),2)
 })
 
@@ -604,7 +620,7 @@ const selected=()=>tabs().filter(b=>b.props['aria-selected']).map(b=>text(b))
 const endReached=()=>act(async()=>{const [list]=all('FlatList'); await list.props.onEndReached()})
 const stone=n=>({id:59000+n,name:'Pedra '+n,nameEn:'Stone '+n,iconUrl:null})
 const stones=(from,count)=>Array.from({length:count},(_,n)=>stone(from+n))
-const type=value=>act(async()=>ui.root.findByType('TextInput').props.onChangeText(value))
+const type=value=>act(async()=>field().props.onChangeText(value))
 const queries=()=>calls.map(c=>c.pathname+c.search)
 
 test('Abre preenchida com os mais vendidos de Todos',async t=>{
@@ -665,8 +681,8 @@ test('Buscar troca a lista e limpar volta à categoria, sem consultar de novo',a
   assert.match(shown(),/1 item.*Barra de Bronze/)
   assert.doesNotMatch(shown(),/Minério de Cobre|Mais vendidos/)
   calls.length=0
-  await tap(/^Limpar$/)
-  assert.equal(ui.root.findByType('TextInput').props.value,'')
+  await clear()
+  assert.equal(field().props.value,'')
   assert.deepEqual(selected(),['Culinária'])
   assert.match(shown(),/Minério de Cobre/)
   await search('Bronze')
@@ -731,7 +747,7 @@ test('Lista inicial e categorias fora do ar abrem um só modal, que repete as du
   assert.match(shown(),/Mensagem da API.*Tentar de novo/,'a tela não fica em branco')
   await search('Bronze')
   assert.match(shown(),/Barra de Bronze/)
-  await tap(/^Limpar$/)
+  await clear()
   assert.ok(!isOpen(),'a mesma falha não volta')
   routes['/browse']=home([row(ORE)])
   routes['/categories']=CATEGORIES
@@ -869,7 +885,7 @@ test('Resposta atrasada de uma tela já deixada não abre modal',async t=>{
   routes['/search']=find
   await type('Outro')
   await act(async()=>{void all('Pressable').find(b=>/Buscar/.test(text(b))).props.onPress()})
-  await tap(/^Limpar$/)
+  await clear()
   await act(async()=>{failFind(down())})
   assert.ok(!isOpen())
   assert.match(shown(),/Mensagem da API.*Tentar de novo/,'o aviso da lista fica no local')
@@ -1031,7 +1047,7 @@ const hardwareBack=async()=>{
   await act(async()=>{handled=[...backHandlers].reverse().some(h=>h())})
   return handled
 }
-const fieldText=()=>ui.root.findByType('TextInput').props.value
+const fieldText=()=>field().props.value
 
 test('Android: Voltar fecha uma ficha por vez, mesmo com a mesma ficha aberta duas vezes',async t=>{
   await openBronze(t)
@@ -1104,7 +1120,7 @@ test('Android: no início, Voltar sai do app, mesmo depois de trocar de categori
   assert.equal(await hardwareBack(),false)
   assert.deepEqual(selected(),['Culinária'])
   await search('Bronze')
-  await tap(/^Limpar$/)
+  await clear()
   assert.equal(await hardwareBack(),false)
   await search('Bronze')
   assert.equal(await hardwareBack(),true)
@@ -1113,9 +1129,12 @@ test('Android: no início, Voltar sai do app, mesmo depois de trocar de categori
   assert.equal(await hardwareBack(),false)
 })
 
-test('Android: busca nova fecha as fichas e a busca anterior',async t=>{
+test('Android: busca nova fecha a busca anterior',async t=>{
   await openBronze(t)
   await tap(/^Fragmento do Cobre/)
+  assert.equal(await hardwareBack(),true)
+  assert.equal(await hardwareBack(),true)
+  assert.equal(fieldText(),'Bronze')
   await search('Cobre')
   assert.match(shown(),/1 item/)
   assert.equal(fieldText(),'Cobre')
@@ -1134,14 +1153,29 @@ test('Android: repetir a mesma busca consulta de novo, sem empilhar',async t=>{
   assert.equal(await hardwareBack(),false)
 })
 
-test('Android: limpar com uma ficha aberta mantém a ficha, e Voltar vai ao início',async t=>{
+test('Android: a ficha não tem busca; ao voltar, o texto continua, e limpar vai ao início',async t=>{
   await openBronze(t)
-  await tap(/^Limpar$/)
-  assert.equal(title(),'Barra de Bronze')
-  assert.equal(fieldText(),'')
+  assert.ok(!field())
   assert.equal(await hardwareBack(),true)
+  assert.match(shown(),/1 item.*Barra de Bronze/)
+  assert.equal(fieldText(),'Bronze')
+  await clear()
+  assert.equal(fieldText(),'')
   assert.match(shown(),/Todos Materiais/)
   assert.equal(await hardwareBack(),false)
+})
+
+test('Apagar o texto de uma busca volta ao início com o cursor no campo; tocar em limpar, não',async t=>{
+  world(t)
+  await mount(t)
+  await search('Bronze')
+  focused.length=0
+  await type('')
+  assert.match(shown(),/Todos Materiais/)
+  assert.deepEqual(focused,['campo'])
+  await search('Bronze')
+  await clear()
+  assert.deepEqual(focused,['campo'])
 })
 
 test('Android: abrir um item do início não mexe no texto digitado',async t=>{
@@ -1149,7 +1183,7 @@ test('Android: abrir um item do início não mexe no texto digitado',async t=>{
   await mount(t)
   await type('Bro')
   await tap(/^Minério de Cobre/)
-  assert.equal(fieldText(),'Bro')
+  assert.equal(title(),'Minério de Cobre')
   assert.equal(await hardwareBack(),true)
   assert.equal(fieldText(),'Bro')
 })
@@ -1241,7 +1275,7 @@ test('Link direto da busca preenche o campo; sem nome, vai ao início',async t=>
   assert.equal(opened.find(c=>c.pathname==='/search').searchParams.get('q'),'Bronze & cia')
   assert.equal(fieldText(),'Bronze & cia')
   assert.match(shown(),/1 item.*Barra de Bronze/)
-  await tap(/^Limpar$/)
+  await clear()
   assert.match(shown(),/Todos Materiais.*Minério de Cobre/)
   await act(()=>ui.unmount())
   for(const address of ['/busca','/busca?q=','/busca?q=%20']){
@@ -1251,6 +1285,151 @@ test('Link direto da busca preenche o campo; sem nome, vai ao início',async t=>
     await act(()=>ui.unmount())
   }
   await mount({after(){}})
+})
+
+// DEV-020: aparência nova.
+const {StyleSheet}=native
+const styleOf=node=>StyleSheet.flatten(typeof node.props.style==='function'?node.props.style({pressed:false}):node.props.style)
+const icons=(name,node=ui.root)=>node.findAll(n=>n.type==='Image'&&n.props.testID==='icone-'+name&&isShown(n))
+const sources=()=>fs.readdirSync(SRC,{recursive:true}).filter(f=>/\.tsx?$/.test(f)).map(f=>[f,fs.readFileSync(SRC+'/'+f,'utf8')])
+const marketRow=[200,{...detail,id:BRONZE}]
+
+test('Início: nome do site, título, busca e só depois as categorias e a lista',async t=>{
+  world(t,{'/browse':home([row(BRONZE)])})
+  await mount(t)
+  assert.match(shown(),/^Guia BDO Mercado Central Buscar Todos Materiais Culinária .*Barra de Bronze Bronze Ingot/)
+  assert.equal(icons('busca').length,1)
+})
+
+test('Ficha: no topo só Voltar, sem título do site nem busca',async t=>{
+  await openBronze(t)
+  assert.match(shown(),/^Voltar Barra de Bronze Bronze Ingot Material/)
+  assert.doesNotMatch(shown(),/Guia BDO|Mercado Central |Buscar/)
+  assert.ok(!field())
+  assert.equal(icons('voltar').length,1)
+})
+
+test('Seta só no que abre uma ficha',async t=>{
+  await openBronze(t,{[SOURCES]:[200,[from('gathering',2,['Bétula','Lobo'])]],'/browse':home([row(ORE)])})
+  const opens=all('Pressable').filter(b=>icons('seta',b).length)
+  assert.deepEqual(opens.map(b=>text(b)),['Fragmento do Cobre Copper Shard 5×'])
+  assert.equal(icons('seta').length,1)
+  await tap(/^Voltar$/)
+  assert.equal(icons('seta').length,1,'uma por item da lista')
+})
+
+test('Preço base vem em cartão próprio, antes dos outros valores',async t=>{
+  await openBronze(t,{[`/market/${BRONZE}`]:marketRow})
+  const card=node=>{let n=node;while(!(n.type==='View'&&styleOf(n)?.borderWidth))n=n.parent;return n}
+  const at=label=>card(all('Text').find(n=>n.children.join('')===label))
+  assert.match(text(at('Preço base')),/^Preço base 129\.000 pratas$/)
+  assert.match(text(at('Em estoque')),/^Em estoque 167\.772 Preço mínimo .*Última venda Sem registro$/)
+})
+
+test('Modal: aviso, textos e botões; sem repetir quando o erro não permite',async t=>{
+  const routes=world(t,{'/browse':down()})
+  await mount(t)
+  assert.equal(icons('aviso').length,1)
+  assert.deepEqual(all('Pressable').map(b=>text(b)),['Tentar de novo','Fechar'])
+  await act(()=>ui.unmount())
+  routes['/browse']=fail('INVALID_OFFSET',422)
+  await mount({after(){}})
+  assert.deepEqual(all('Pressable').map(b=>text(b)),['Entendi'])
+  await act(()=>ui.unmount())
+  await mount({after(){}})
+})
+
+test('Toda letra usa a fonte do app, e todo alvo de toque tem ao menos 48',async t=>{
+  const check=place=>{
+    for(const node of all('Text')) assert.match(styleOf(node)?.fontFamily??'',/^RedditSans-/,`${place}: ${node.children.join('')}`)
+    for(const node of all('TextInput')) assert.match(styleOf(node).fontFamily,/^RedditSans-/)
+    for(const node of all('Pressable')){
+      const {minHeight,minWidth=48}=styleOf(node)
+      assert.ok(minHeight>=48&&minWidth>=48,`${place}: ${text(node)||node.props.accessibilityLabel} tem ${minHeight}`)
+    }
+  }
+  const routes=world(t,{'/browse?category=materiais&offset=0':down(),'/browse':home([row(BRONZE)]),[SOURCES]:[200,[from('nodes',9,['Lago'])]],
+    [`/items/${BRONZE}`]:[200,{...facts(BRONZE),description:'a\n'.repeat(20),effects:['X'],classes:['Y'],source:'Jogo',versions:3,hasByproducts:true}],
+    [`/items/${BRONZE}/byproducts`]:[200,[row(ORE)]],[`/items/${BRONZE}/versions`]:[200,{total:2,versions:[{...facts(ORE),tradable:false}]}],
+    [`/market/${BRONZE}`]:marketRow})
+  await mount(t)
+  check('início')
+  await type('Bro'); check('campo preenchido')
+  await tap(/^Barra de Bronze/)
+  await tap(/^Outras versões/)
+  check('ficha')
+  await tap(/^Voltar$/)
+  await search('Bronze'); check('busca')
+  await clear()
+  await tap(/^Materiais$/); check('modal')
+  await tap(/^Fechar$/); check('aviso no local')
+  await act(()=>ui.unmount())
+  await mount({after(){}},'/nada'); check('não encontrado')
+  assert.ok(routes)
+})
+
+test('Sem a fonte, por erro ou demora, o app abre do mesmo jeito',async t=>{
+  t.after(()=>{fonts=[true,null]})
+  world(t,{'/browse':home([row(BRONZE)])})
+  fonts=[false,new Error('fonte')]
+  await mount(t)
+  assert.match(shown(),/Barra de Bronze/)
+  await act(()=>ui.unmount())
+  t.mock.timers.enable({apis:['setTimeout']})
+  fonts=[false,null]
+  await act(async()=>{ui=create(React.createElement(Screen),{createNodeMock:({type})=>({type,measure(){},focus(){focused.push('campo')}})})})
+  assert.doesNotMatch(shown(),/Barra de Bronze/)
+  await act(async()=>{t.mock.timers.tick(3000)})
+  t.mock.timers.reset()
+  await act(async()=>{})
+  assert.match(shown(),/Guia BDO/)
+})
+
+test('Tela estreita ou letra grande: a imagem da ficha sobe para cima do nome',async t=>{
+  t.after(()=>{windowSize={...windowSize,width:390,fontScale:1}})
+  const direction=()=>{let n=all('Text').find(n=>n.children.join('')==='Barra de Bronze');while(styleOf(n)?.gap===undefined||!n.findAll(m=>m.props.testID==='icone-padrao').length)n=n.parent;return styleOf(n).flexDirection}
+  for(const [width,fontScale,expected] of [[390,1,'row'],[360,1,'row'],[390,1.5,'column'],[360,2,'column']]){
+    windowSize={...windowSize,width,fontScale}
+    await openBronze(t)
+    assert.equal(direction(),expected,`${width} × ${fontScale}`)
+    await act(()=>ui.unmount())
+  }
+  windowSize={...windowSize,width:390,fontScale:1}
+  await mount({after(){}})
+})
+
+test('Letra grande: o botão Buscar desce, e o campo ocupa a linha toda',async t=>{
+  t.after(()=>{windowSize={...windowSize,width:390,fontScale:1}})
+  const form=()=>{let n=field();while(!/Buscar/.test(text(n))) n=n.parent;return styleOf(n).flexDirection}
+  for(const [width,fontScale,expected] of [[390,1,'row'],[360,1,'row'],[390,1.5,'column'],[360,2,'column']]){
+    windowSize={...windowSize,width,fontScale}
+    world(t)
+    await mount(t)
+    assert.equal(form(),expected,`${width} × ${fontScale}`)
+    await act(()=>ui.unmount())
+  }
+  await mount({after(){}})
+})
+
+test('Cores: nenhuma antiga, só em theme.ts, e com contraste para ler',()=>{
+  const old=/#(?:10141b|1a212c|5d6b7e|f1f4f8|a3afbf|efc566|ff9b8f)\b/i
+  const config=fs.readFileSync(SRC+'/../app.json','utf8')
+  assert.doesNotMatch(config,old)
+  for(const [file,code] of sources()){
+    assert.doesNotMatch(code,old,file)
+    if(file!=='theme.ts') assert.doesNotMatch(code,/(?<!border)(?:padding|margin|gap|width|height|radius)\w*: -?(?:[2-9]|\d\d)/i,file)
+    if(file!=='theme.ts') assert.doesNotMatch(code,/#[0-9a-f]{3,8}\b|rgba?\(|font(?:Size|Family): ['\d]|borderRadius: \d/i,file)
+  }
+  const {colors,goldStops}=require(SRC+'/theme.ts')
+  const expo=JSON.parse(config).expo
+  const splash=expo.plugins.find(([name])=>name==='expo-splash-screen')[1]
+  assert.deepEqual([expo.backgroundColor,expo.web.backgroundColor,expo.web.themeColor,splash.backgroundColor],Array(4).fill(colors.background))
+  assert.match(fs.readFileSync(SRC+'/../public/index.html','utf8'),new RegExp(`background-color: ${colors.background};`))
+  const light=hex=>{const [r,g,b]=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(c=>c<=.03928?c/12.92:((c+.055)/1.055)**2.4);return .2126*r+.7152*g+.0722*b}
+  const contrast=(a,b)=>{const [x,y]=[light(a),light(b)].sort((m,n)=>n-m);return (x+.05)/(y+.05)}
+  for(const back of ['background','surface','field','chip','modal','outline']) for(const front of ['text','muted','gold'])
+    assert.ok(contrast(colors[front],colors[back])>=4.5,`${front} em ${back}`)
+  for(const stop of goldStops) assert.ok(contrast(colors.onGold,stop)>=4.5,stop)
 })
 
 test('A suíte do app não sai para a rede',async()=>{

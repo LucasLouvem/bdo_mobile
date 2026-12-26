@@ -1,5 +1,4 @@
 import { useNavigationContainerRef, useRouter } from 'expo-router';
-import { CommonActions, type NavigationState } from 'expo-router/react-navigation';
 import { Keyboard, Platform } from 'react-native';
 
 import { categoryAddress, itemAddress, searchAddress } from './addresses';
@@ -51,7 +50,7 @@ export function useNavigate() {
     router.push(searchAddress(name));
   }
 
-  /** Fecha a busca aberta. Uma ficha por cima dela continua aberta. */
+  /** Limpa o campo e volta à última tela que não é uma busca. */
   function closeSearch() {
     setQuery('');
     const state = stack();
@@ -60,15 +59,6 @@ export function useNavigate() {
     const below = screens.findLastIndex(({ name }) => name !== SEARCH);
     if (below === -1) router.replace('/');
     else if (below < screens.length - 1) router.dismiss(screens.length - 1 - below);
-    else if (Platform.OS !== 'web') {
-      const kept = screens.filter(({ name }) => name !== SEARCH);
-      if (kept.length < screens.length) {
-        container.current?.dispatch({
-          ...CommonActions.reset({ ...state, routes: kept, index: kept.length - 1 } as NavigationState),
-          target: state.key,
-        });
-      }
-    }
   }
 
   function openCategory(category: string, sub: string | null) {

@@ -51,24 +51,27 @@ function Places({ itemId, group: { method, total, places: first } }: { itemId: n
   }
 
   return (
-    <View style={styles.places}>
+    <>
       {places.map((place) => (
-        <Text key={place} style={styles.place}>
-          {place}
-        </Text>
+        <View key={place} style={[styles.line, styles.divided]}>
+          <Text style={styles.rowText}>{place}</Text>
+        </View>
       ))}
       {page?.status === 'loading' && <Loading label="Carregando lugares" />}
       {page?.status === 'error' && <Failure error={page.error} onRetry={() => void loadMore()} />}
       {next !== null && (page === null || page.status === 'success') && (
-        <LinkButton
-          label={
-            next > 0
-              ? `Mostrar mais (${formatNumber(total - next)} restantes)`
-              : `Ver todos (${formatNumber(total)})`
-          }
-          onPress={() => void loadMore()}
-        />
+        <View style={styles.divided}>
+          <LinkButton
+            label={
+              next > 0
+                ? `Mostrar mais (${formatNumber(total - next)} restantes)`
+                : `Ver todos (${formatNumber(total)})`
+            }
+            centered
+            onPress={() => void loadMore()}
+          />
+        </View>
       )}
-    </View>
+    </>
   );
 }

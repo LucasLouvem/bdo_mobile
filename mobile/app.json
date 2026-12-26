@@ -18,10 +18,12 @@
       },
       "predictiveBackGestureEnabled": false
     },
-    "backgroundColor": "#10141b",
+    "backgroundColor": "#0d0d0d",
     "web": {
       "output": "single",
-      "lang": "pt-BR"
+      "lang": "pt-BR",
+      "backgroundColor": "#0d0d0d",
+      "themeColor": "#0d0d0d"
     },
     "plugins": [
       [
@@ -31,6 +33,22 @@
           "asyncRoutes": {
             "web": false
           }
+        }
+      ],
+      [
+        "expo-font",
+        {
+          "fonts": [
+            "./assets/fonts/RedditSans-Regular.ttf",
+            "./assets/fonts/RedditSans-Medium.ttf",
+            "./assets/fonts/RedditSans-Bold.ttf"
+          ]
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#0d0d0d"
         }
       ]
     ],

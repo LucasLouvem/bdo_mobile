@@ -3,7 +3,7 @@ import { Text, View } from 'react-native';
 
 import { EnhancementCard, ItemFacts } from './Facts';
 import type { SearchItem } from './market';
-import { Failure, ItemImage, LinkButton, Loading, SectionTitle } from './parts';
+import { FanNotice, Failure, ItemImage, LARGE_TITLE, Loading, SectionTitle } from './parts';
 import { ItemRefRow, RecipeList } from './Recipes';
 import { useLayout } from './layout';
 import { isNotTraded, type Sheet } from './sheet';
@@ -16,7 +16,6 @@ const RECIPES_SHOWN = 3;
 
 export function ItemDetail({
   sheet: { item, info, sources, recipes, byproducts, market },
-  onBack,
   onOpen,
   onRetryInfo,
   onRetrySources,
@@ -25,7 +24,6 @@ export function ItemDetail({
   onRetryByproducts,
 }: {
   sheet: Sheet;
-  onBack: () => void;
   onOpen: (item: SearchItem) => void;
   onRetryInfo: () => void;
   onRetrySources: () => void;
@@ -39,21 +37,23 @@ export function ItemDetail({
   const name = (details ?? item).name || (info.status === 'error' ? 'Item sem nome' : '');
   const [allRecipes, setAllRecipes] = useState(false);
   const recipeCount = allRecipes ? Infinity : RECIPES_SHOWN;
-  const { sheetInColumns } = useLayout();
+  const { sheetInColumns, stacked, sheetImage } = useLayout();
   const part = sheetInColumns ? styles.sheetColumn : styles.part;
   return (
     <>
-      <LinkButton label="Voltar" onPress={onBack} />
-
-      <View style={styles.itemHeader}>
-        <ItemImage uri={details?.iconUrl ?? item.iconUrl ?? null} size={72} />
-        <View style={styles.optionText}>
+      <View style={[styles.itemHeader, stacked && styles.itemHeaderStacked]}>
+        <ItemImage uri={details?.iconUrl ?? item.iconUrl ?? null} size={sheetImage} />
+        <View style={stacked ? styles.itemNamesStacked : styles.itemNames}>
           {name !== '' && (
-            <Text style={styles.itemName} accessibilityRole="header">
+            <Text
+              style={styles.itemName}
+              accessibilityRole="header"
+              maxFontSizeMultiplier={LARGE_TITLE}
+            >
               {name}
             </Text>
           )}
-          {nameEn !== '' && nameEn !== name && <Text style={styles.muted}>{nameEn}</Text>}
+          {nameEn !== '' && nameEn !== name && <Text style={styles.itemNameEn}>{nameEn}</Text>}
           {details?.category && <Text style={styles.category}>{details.category}</Text>}
         </View>
       </View>
@@ -115,7 +115,7 @@ export function ItemDetail({
             />
           )}
           {byproducts?.status === 'success' && (
-            <View style={styles.card}>
+            <View style={styles.ingredients}>
               {byproducts.value.map((byproduct, index) => (
                 <ItemRefRow key={index} itemRef={byproduct} onOpen={onOpen} />
               ))}
@@ -140,6 +140,7 @@ export function ItemDetail({
           {details && (details.versions ?? 1) > 1 && <Versions info={details} onOpen={onOpen} />}
         </View>
       </View>
+      <FanNotice />
     </>
   );
 }
