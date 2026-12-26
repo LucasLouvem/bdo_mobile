@@ -341,6 +341,14 @@ Ao mudar o formato de um registro em `prices.py` ou `listing.py`, esvazie a tabe
 ## Pontos para testes
 
 - `npm test` não acessa a rede: `tests/no_network.py` bloqueia tudo, menos o banco de teste local, e reprova o teste que tentar. `npm run test:live` consulta a Arsha real, só a pedido.
+- `tests/local_data.py` compara a API com o banco local, já com os dados do jogo importados: ficha, imagem, busca nos dois idiomas, receitas, ingredientes e obtenção de cerca de 40 itens de todas as categorias. Fica fora do `npm test`, porque depende da importação e da Arsha. Com a API no ar, na raiz do projeto:
+
+  ```sh
+  set -a; . ./.env; set +a
+  BDO_API_URL=http://127.0.0.1:8000 PYTHONPATH=tests api/.venv/bin/python -B tests/local_data.py
+  ```
+
+  Com `npm run dev`, troque `127.0.0.1` pelo endereço da rede em que a API escuta.
 - Os testes do cache, da importação e dos dados do jogo no banco usam o `bdo_test` de `TEST_DATABASE_URL`, apagam as tabelas dele e são pulados se a variável faltar.
 - `main.get_http_client` é uma dependência do FastAPI: substitua-a em `app.dependency_overrides` por um `httpx.AsyncClient` com `MockTransport` para simular a Arsha.
 - `store.now` é o relógio da validade e da retenção no banco. `cache.monotonic`, `listing.monotonic` e `catalog.monotonic` são os da memória.
