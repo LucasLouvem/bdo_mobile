@@ -18,58 +18,71 @@ function load(file) {
     id==='./market'?load('market.ts'):runtime(id))
   return exports
 }
-const Screen=load('MarketScreen.tsx').default
 process.env.EXPO_PUBLIC_API_URL='https://mock.invalid/'
-let lastUrl, reply, calls=0, ui
-global.fetch=(url)=>new Promise(resolve=>{
-  calls++
-  lastUrl=url
-  reply=(body,status=200)=>resolve(Response.json(body,{status}))
-})
-const props=name=>ui.root.findByType(name).props
-const text=()=>ui.root.findAllByType('Text').map(t=>t.children.join('')).join(' ')
-async function submit(id) {
-  await act(()=>props('TextInput').onChangeText(id))
-  await act(()=>{void props('Pressable').onPress()})
+const Screen=load('MarketScreen.tsx').default
+const iron={id:4001,name:'Minério de Ferro',nameEn:'Iron Ore'}
+const detail={...iron,region:'SA',enhancements:[{
+  sid:0,minEnhance:0,maxEnhance:0,basePrice:129000,currentStock:167772,
+  totalTrades:200000,priceMin:120000,priceMax:300000,lastSoldPrice:null,lastSoldAt:null
+}]}
+const calls=[]
+const empty='zzzinexistenteqaquatro'
+global.fetch=async url=>{
+  const target=new URL(url)
+  calls.push(target)
+  if(target.pathname==='/search')
+    return Response.json(target.searchParams.get('q')===empty?[]:[iron])
+  if(target.pathname==='/market/4001') return Response.json(detail)
+  return Response.json({}, {status:404})
+}
+let ui
+const text=node=>node.findAllByType('Text').map(t=>t.children.join('')).join(' ')
+function noIds(){
+  const labels=ui.root.findAll(n=>typeof n.type==='string')
+    .flatMap(n=>[n.props.placeholder,n.props.accessibilityLabel])
+  assert.doesNotMatch([text(ui.root),...labels].join(' '),/\bIDs?\b|\b4001\b/i)
+}
+async function tap(pattern){
+  const button=ui.root.findAllByType('Pressable').find(b=>pattern.test(text(b)))
+  assert.ok(button,'Botão ausente: '+pattern+' em '+text(ui.root))
+  await act(async()=>{await button.props.onPress()})
+}
+async function search(query){
+  await act(()=>ui.root.findByType('TextInput').props.onChangeText(query))
+  await tap(/Buscar/i)
+  noIds()
 }
 async function run(){
   await act(()=>{ui=create(React.createElement(Screen))})
-  assert.match(text(),/Mercado Central.*Consultar/)
-  for(const id of ['', '0','abc','2147483648']){
-    await submit(id)
-    assert.match(text(),/Digite um ID válido/)
-    assert.equal(calls,0)
-    console.log('PASS rejeição local',JSON.stringify(id))
+  noIds()
+  for(const query of ['Minério de Ferr','MINERIO DE FERR','IRON OR','Iron Ore']){
+    calls.length=0
+    await search(query)
+    assert.equal(calls.length,1)
+    assert.equal(calls[0].origin,'https://mock.invalid')
+    assert.equal(calls[0].pathname,'/search')
+    assert.equal(calls[0].searchParams.get('q'),query)
+    assert.match(text(ui.root),/Minério de Ferro/)
+    assert.doesNotMatch(text(ui.root),/129\.000/)
+    await tap(/Minério de Ferro/)
+    assert.deepEqual(calls.map(c=>c.pathname),['/search','/market/4001'])
+    noIds()
+    assert.match(text(ui.root),/Minério de Ferro.*129\.000.*167\.772/)
+    console.log('PASS busca e seleção',query)
   }
-  const row=require('./qa001/arsha.json')
-  const item={id:16001,name:'Pedra Negra',region:'SA',enhancements:[{...row,lastSoldAt:'2026-12-26T15:39:16Z'}]}
-  for(const error of [false,true,false]){
-    await submit(error?'999999999':'16001')
-    assert.equal(lastUrl,'https://mock.invalid/market/'+(error?'999999999':'16001'))
-    assert.equal(props('Pressable').disabled,true)
-    assert.equal(props('TextInput').editable,false)
-    assert.doesNotMatch(text(),/Pedra Negra|Nenhum item/)
-    await act(async()=>error?reply({error:{code:'ITEM_NOT_FOUND'}},404):reply(item))
-    assert.match(text(),error?/Nenhum item com esse ID/:/Pedra Negra.*ID 16001.*129\.000.*167\.772/)
-    assert.equal(props('Pressable').disabled,false)
-    console.log('PASS',text())
-  }
-  const failures=[]
+  await search(empty)
+  assert.equal(calls.at(-1).searchParams.get('q'),empty)
+  assert.match(text(ui.root),/nenhum|não encontr|sem resultado/i)
+  assert.doesNotMatch(text(ui.root),/Minério de Ferro|129\.000/)
+  console.log('PASS lista vazia')
   for(const url of ['', 'sem-protocolo', 'https://', 'ftp://mock.invalid']){
     process.env.EXPO_PUBLIC_API_URL=url
-    const before=calls
-    await submit('16001')
-    if(calls!==before){
-      failures.push('fetch chamado para '+JSON.stringify(url))
-      await act(async()=>reply(item))
-      continue
-    }
-    assert.match(text(),/API|URL|endereço/i)
-    assert.doesNotMatch(text(),/Pedra Negra/)
-    assert.equal(props('Pressable').disabled,false)
+    calls.length=0
+    await search('Iron Ore')
+    assert.equal(calls.length,0)
+    assert.match(text(ui.root),/API|URL|endereço/i)
     console.log('PASS URL rejeitada',JSON.stringify(url))
   }
   await act(()=>ui.unmount())
-  assert.deepEqual(failures,[])
 }
 run().catch(e=>{console.error(e);process.exitCode=1})
