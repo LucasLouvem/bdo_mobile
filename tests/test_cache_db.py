@@ -1,7 +1,6 @@
 """Cache no PostgreSQL. Usa só o bdo_test local e é pulado, com aviso, sem TEST_DATABASE_URL."""
 
 import asyncio
-import json
 import os
 import time
 import unittest
@@ -11,9 +10,9 @@ from urllib.parse import urlsplit
 
 import asyncpg
 from database import ROOT, URL, migrate, recreate, sql, test_url
-from offline import Sources, start_app
+from offline import Sources, price, start_app
 
-ALL = "arsha,velia,wiki"
+ALL = "arsha"
 HOUR = 3600
 DAY = 24 * HOUR
 START = datetime(2027, 1, 1, tzinfo=UTC).timestamp()
@@ -31,8 +30,7 @@ class CacheConfigTests(unittest.TestCase):
     def test_sources(self):
         from config import cache_sources
         for value, expected in (
-            (None, set()), ("", set()), (" , ", set()), ("wiki", {"wiki"}),
-            (" arsha, velia ,wiki,", {"arsha", "velia", "wiki"}),
+            (None, set()), ("", set()), (" , ", set()), (" arsha ,", {"arsha"}),
         ):
             env = {} if value is None else {"CACHE_SOURCES": value}
             with self.subTest(value), patch.dict(os.environ, env):
@@ -41,7 +39,7 @@ class CacheConfigTests(unittest.TestCase):
                 self.assertEqual(cache_sources(), expected)
 
     def test_unknown_source_prevents_start(self):
-        for value in ("codex", "wiki,Arsha", "wiki;velia"):
+        for value in ("codex", "arsha,outra", "Arsha", "arsha;outra"):
             with self.subTest(value), self.assertRaisesRegex(ValueError, "CACHE_SOURCES"):
                 start_app(self, Sources(), cache=value)
 
@@ -58,19 +56,13 @@ class DatabaseCase(unittest.TestCase):
         self.sources = Sources()
         self.sources.arsha = {1: ("Trigo", "Wheat")}
         self.sources.sales = {1: (25, 6, 10)}
-        self.sources.velia = {9: {"locale_name": {"pt": "Faca", "us": "Knife"}}}
-        self.sources.add_item(5, "Soup", made_by=["5-1"])
-        self.sources.add_item(6, "Bread")
-        self.sources.add_recipe("5-1", [("urn::item:1", 2)], names={"urn::item:1": "Wheat"})
+        self.sources.arsha[9] = ("Faca", "Knife")
         self.price(100)
         self.restart()
 
     def price(self, base):
-        self.sources.prices[5] = {
-            "name": "X", "id": 5, "sid": 0, "minEnhance": 0, "maxEnhance": 0, "basePrice": base,
-            "currentStock": 0, "totalTrades": 0, "priceMin": 1, "priceMax": 200,
-            "lastSoldPrice": 0, "lastSoldTime": 0,
-        }
+        for item_id in (5, 6):
+            self.sources.prices[item_id] = price(item_id, base)
 
     def restart(self, after=0, cache=ALL, url=None):
         """Processo novo: memória vazia, com o mesmo banco. Usa o papel da API."""
@@ -94,70 +86,50 @@ class DatabaseCase(unittest.TestCase):
 
 class ReadOrderTests(DatabaseCase):
     def test_restart_makes_no_new_call(self):
-        self.sources.add_sources(5, fishedAt=["Lake"], gatheredAt=["Tree (B)", "Tree (A)", "Ant"])
-        paths = ("/items/5", "/items/5/recipes", "/items/5/sources", "/search?q=trigo", "/browse")
+        paths = ("/market/5", "/search?q=trigo", "/browse")
         before = [self.get(path) for path in paths]
         self.assertTrue(self.sources.calls)
-        self.restart(after=HOUR)
+        self.restart(after=30)
         self.assertEqual([self.get(path) for path in paths], before)
         self.assertEqual(self.sources.calls, [])
 
     def test_validity_counts_from_the_source_and_not_from_the_restart(self):
-        for path, part, hours in (
-            ("/items/6", "/items/6", 24), ("/search?q=faca", "items_all", 24),
-            ("/browse", "/market", 6),
+        self.get("/browse")
+        self.restart(after=6 * HOUR - 60)
+        self.get("/browse")
+        self.assertEqual(self.sources.calls, [])
+        # A memória carregada do banco também vence no prazo original.
+        with (
+            patch("store.now", return_value=self.at.return_value + 61),
+            patch("listing.monotonic", lambda: time.monotonic() + 61),
         ):
-            with self.subTest(path):
-                sql("TRUNCATE source_cache")
-                self.restart()
-                self.get(path)
-                self.restart(after=hours * HOUR - 60)
-                self.get(path)
-                self.assertEqual(self.calls(part), [])
-                # A memória carregada do banco também vence no prazo original.
-                with patch("store.now", return_value=self.at.return_value + 61):
-                    ahead = lambda: time.monotonic() + 61
-                    with (
-                        patch("cache.monotonic", ahead), patch("listing.monotonic", ahead),
-                        patch("catalog.monotonic", ahead),
-                    ):
-                        self.get(path)
-                        # O catálogo se atualiza em segundo plano, servindo o anterior.
-                        limit = time.monotonic() + 3
-                        while not self.calls(part) and time.monotonic() < limit:
-                            time.sleep(0.01)
-                self.assertTrue(self.calls(part))
+            self.get("/browse")
+        self.assertTrue(self.calls("/market"))
 
-    def test_source_down_uses_the_stored_copy(self):
-        paths = ("/items/5", "/items/5/recipes", "/search?q=faca", "/browse")
+    def test_source_down_uses_the_stored_lists(self):
+        paths = ("/search?q=faca", "/browse")
         before = [self.get(path) for path in paths]
         for failure in (503, "timeout"):
             with self.subTest(failure):
-                self.sources.down = dict.fromkeys(("arsha", "velia", "items", "recipes"), failure)
+                self.sources.down["arsha"] = failure
                 self.restart(after=3 * DAY)
                 self.assertEqual([self.get(path) for path in paths], before)
                 self.assertTrue(self.sources.calls)
 
-    def test_invalid_answer_uses_the_stored_copy_and_does_not_replace_it(self):
-        before = self.get("/items/6")
-        self.sources.items["6"] = "{"
-        self.restart(after=2 * DAY)
-        self.assertEqual(self.get("/items/6"), before)
-        self.restart()
-        self.assertEqual(self.get("/items/6"), before)
-
     def test_unreadable_row_is_ignored(self):
-        self.get("/items/6")
+        self.get("/market/6")
+        self.get("/browse")
         sql("UPDATE source_cache SET content = '{\"old\": 1}'")
         self.restart()
-        self.assertEqual(self.get("/items/6")["nameEn"], "Bread")
-        self.assertEqual(self.calls("/items/6"), ["/api/catalogue/items/6"])
+        self.get("/market/6")
+        self.assertEqual(self.get("/browse")["total"], 1)
+        self.assertTrue(self.calls("/item") and self.calls("/market"))
 
     def test_future_date_is_not_valid(self):
-        self.get("/items/6")
+        self.get("/market/6")
         self.restart(after=-DAY)
-        self.get("/items/6")
-        self.assertTrue(self.calls("/items/6"))
+        self.get("/market/6")
+        self.assertTrue(self.calls("/item"))
 
 
 class PriceTests(DatabaseCase):
@@ -183,111 +155,57 @@ class PriceTests(DatabaseCase):
 
 class RetentionTests(DatabaseCase):
     def test_29_and_31_days(self):
-        self.get("/items/5/recipes")
-        opened = {("wiki", "items/5"), ("wiki", "recipes/5-1")}
+        self.get("/market/5")
         self.restart(after=29 * DAY)
-        self.get("/items/6")
-        self.assertLessEqual(opened, self.rows())
+        self.get("/market/6")
+        self.assertIn(("arsha", "price/5"), self.rows())
         self.restart(after=2 * DAY)
-        # Só ler não limpa nem renova os outros. Gravar limpa.
-        self.get("/market/5")
-        self.assertFalse(opened & self.rows())
-        self.assertIn(("wiki", "items/6"), self.rows())
+        self.get("/market/6")
+        self.assertEqual(self.rows(), {("arsha", "price/6")})
 
-    def test_opening_renews_even_from_the_database_or_with_the_source_down(self):
-        self.get("/items/6")
-        self.restart(after=20 * HOUR)
-        self.get("/items/6")
-        self.assertEqual(self.sources.calls and self.calls("/items/6"), [])
-        self.sources.down["items"] = 503
-        self.restart(after=29 * DAY)
-        self.get("/items/6")
-        self.restart(after=29 * DAY)
-        self.get("/market/5")
-        self.assertIn(("wiki", "items/6"), self.rows())
-
-    def test_opening_from_memory_renews(self):
-        self.get("/items/6")
-        self.at.return_value += 2 * HOUR
-        with patch("cache.monotonic", lambda: time.monotonic() + 2 * HOUR):
-            self.get("/items/6")
-        [row] = sql("SELECT * FROM source_cache WHERE resource = 'items/6'")
-        self.assertEqual(row["last_opened_at"].timestamp(), START + 2 * HOUR)
-        self.assertEqual(row["fetched_at"].timestamp(), START)
-
-    def test_list_refresh_does_not_renew_and_keeps_one_row_per_language(self):
-        lists = {("arsha", "market/pt"), ("arsha", "market/en"), ("velia", "names/pt"), ("velia", "names/en")}
-        self.get("/items/6")
-        self.get("/search?q=trigo")
-        for _ in range(4):
-            self.restart(after=10 * DAY)
+    def test_lists_have_one_row_per_language_and_no_retention(self):
+        for _ in range(5):
             self.get("/search?q=trigo")
-        self.assertEqual(self.rows(), lists)
+            self.restart(after=10 * DAY)
+        self.get("/market/5")
+        self.assertEqual(self.rows(), {("arsha", "market/pt"), ("arsha", "market/en"), ("arsha", "price/5")})
 
     def test_cleanup_is_limited_per_write(self):
         import store
         old = datetime.fromtimestamp(START - 40 * DAY, UTC)
         sql(
-            "INSERT INTO source_cache SELECT 'wiki', 'items/' || n, '{}', $1, $1 "
+            "INSERT INTO source_cache SELECT 'arsha', 'price/' || n, '{}', $1, $1 "
             "FROM generate_series(1000, 1000 + $2::int) n", old, store.CLEANUP_BATCH + 4,
         )
         self.get("/market/5")
         self.assertEqual(len(self.rows()), 5 + 1)
-        self.price(1)
         self.restart(after=60)
         self.get("/market/5")
         self.assertEqual(self.rows(), {("arsha", "price/5")})
 
 
 class WhatIsStoredTests(DatabaseCase):
-    def test_searching_and_browsing_store_no_sheet(self):
-        for path in ("/categories", "/browse", "/browse?category=outros", "/search?q=trigo"):
-            self.get(path)
-        self.assertEqual({source for source, _ in self.rows()}, {"arsha", "velia"})
-        self.assertEqual(len(self.rows()), 4)
-
     def test_failures_are_not_stored(self):
-        self.get("/items/77", 404)
         self.get("/market/77", 502)
-        self.sources.items["78"] = "<html>"
-        self.get("/items/78", 502)
-        self.sources.down["items"] = 503
-        self.get("/items/6", 502)
-        self.assertFalse({row for row in self.rows() if row[0] == "wiki" or "price" in row[1]})
+        self.sources.down["prices"] = 503
+        self.get("/market/6", 502)
+        self.assertEqual(self.rows(), set())
 
-    def test_only_used_fields_are_stored(self):
-        self.sources.items["6"] |= {
-            "description": "Texto da fonte", "enhancement": {"levels": [{"level": 0, "ap": 3}, {"level": 1, "ap": 4}]},
-        }
-        self.get("/items/6")
-        [row] = sql("SELECT content FROM source_cache WHERE resource = 'items/6'")
-        content = json.loads(row["content"])
-        self.assertNotIn("Texto da fonte", row["content"])
-        self.assertNotIn("usedIn", row["content"])
-        self.assertEqual(content["enhancement"], {"levels": [{"level": 0, "ap": 3.0}]})
-
-    def test_empty_and_partial_sources(self):
-        for cache, expected in (("", set()), (None, set()), ("wiki", {"wiki"}), ("arsha,velia", {"arsha", "velia"})):
+    def test_without_the_source_nothing_is_stored_or_read(self):
+        self.get("/market/6")
+        for cache in ("", None):
             with self.subTest(cache):
-                sql("TRUNCATE source_cache")
                 self.restart(cache=cache)
-                for path in ("/items/5/recipes", "/market/5", "/search?q=trigo"):
+                for path in ("/market/5", "/market/6", "/search?q=trigo"):
                     self.get(path)
-                self.assertEqual({source for source, _ in self.rows()}, expected)
-
-    def test_disabled_source_is_not_read_either(self):
-        self.get("/items/6")
-        self.restart(cache="arsha")
-        self.get("/items/6")
-        self.assertTrue(self.calls("/items/6"))
+                self.assertTrue(self.calls("/item"))
+                self.assertEqual(self.rows(), {("arsha", "price/6")})
 
 
 class DatabaseDownTests(DatabaseCase):
     def check(self, **options):
         self.restart(**options)
         with self.assertLogs("bdo_api", "WARNING") as logs:
-            self.assertEqual(self.get("/items/6")["nameEn"], "Bread")
-            self.get("/items/5/recipes")
             self.assertEqual(len(self.get("/browse")["items"]), 1)
             self.get("/market/5")
         output = "\n".join(logs.output)
@@ -326,23 +244,35 @@ class DatabaseDownTests(DatabaseCase):
     def test_comes_back(self):
         sql("ALTER TABLE source_cache RENAME TO source_cache_off")
         with self.assertLogs("bdo_api", "WARNING"):
-            self.get("/items/6")
+            self.get("/market/6")
         sql("ALTER TABLE source_cache_off RENAME TO source_cache")
         self.get("/market/5")
         self.assertEqual(self.rows(), set())
-        with patch("store.monotonic", lambda: time.monotonic() + 60):
-            self.get("/items/5")
-        self.assertIn(("wiki", "items/5"), self.rows())
+        with (
+            patch("store.monotonic", lambda: time.monotonic() + 61),
+            patch("cache.monotonic", lambda: time.monotonic() + 61),
+        ):
+            self.get("/market/5")
+        self.assertIn(("arsha", "price/5"), self.rows())
 
 
 class MigrationTests(DatabaseCase):
     def test_repeated(self):
-        self.get("/items/6")
+        self.get("/market/6")
         rows = self.rows()
         result = migrate()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.rows(), rows)
         self.assertEqual(len(sql("SELECT * FROM schema_migrations")), len(list((ROOT / "db/migrations").glob("*.sql"))))
+
+    def test_only_removed_sources_leave_the_cache(self):
+        [migration] = (ROOT / "db/migrations").glob("0003_*.sql")
+        cleanup = migration.read_text(encoding="utf-8").split(";")[0]
+        sources = [f"{first}{rest}" for first, rest in (("wi", "ki"), ("ve", "lia"), ("ar", "sha"))]
+        for source in sources:
+            sql("INSERT INTO source_cache VALUES ($1, 'x', '{}', now(), now())", source)
+        sql(cleanup)
+        self.assertEqual({source for source, _ in self.rows()}, {"arsha"})
 
     def test_errors_do_not_expose_the_url(self):
         parts = urlsplit(URL)

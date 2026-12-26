@@ -3,7 +3,7 @@
 import unittest
 from unittest.mock import patch
 
-from offline import Sources, start_app, velia
+from offline import Sources, start_app
 
 
 class BrowseTests(unittest.TestCase):
@@ -118,15 +118,15 @@ class BrowseTests(unittest.TestCase):
                 self.assertEqual(self.get(422, **params)["type"], code)
         self.assertEqual(self.sources.calls, [])
 
-    def test_does_not_touch_other_sources(self):
+    def test_does_not_need_the_game_data(self):
         self.add(1, 25, 1, 5)
-        self.sources.down["velia"] = "timeout"
+        self.sources.game.down = True
         self.assertEqual(self.ids(), [1])
         self.assertEqual(set(self.sources.calls), {"/v2/sa/market"})
 
     def test_list_is_shared_with_the_search(self):
         self.add(1, 25, 1, 5)
-        self.sources.velia = {2: velia("Item extra", "Extra item")}
+        self.sources.game.add(2, "Item extra")
         self.ids()
         self.client.get("/search", params={"q": "item"})
         self.ids()

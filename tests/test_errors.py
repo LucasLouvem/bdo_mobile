@@ -33,13 +33,12 @@ class ErrorTests(unittest.TestCase):
 
     def test_source_failures(self):
         for source, path in (
-            ("prices", "/market/1"), ("items", "/items/1/recipes"), ("arsha", "/browse"),
+            ("prices", "/market/1"), ("arsha", "/browse"),
         ):
             for failure, status, error_type in (
                 ("timeout", 504, "UPSTREAM_TIMEOUT"),
                 (500, 502, "UPSTREAM_UNAVAILABLE"),
-                (404, 502 if source != "items" else 404,
-                 "UPSTREAM_UNAVAILABLE" if source != "items" else "ITEM_NOT_FOUND"),
+                (404, 502, "UPSTREAM_UNAVAILABLE"),
                 (429, 503, "UPSTREAM_RATE_LIMITED"),
             ):
                 with self.subTest(source=source, failure=failure):
@@ -52,6 +51,12 @@ class ErrorTests(unittest.TestCase):
         self.sources.prices[1] = "não é json"
         self.check("/market/1", 502, "UPSTREAM_INVALID_RESPONSE")
 
+    def test_game_data_unavailable(self):
+        self.sources.game.down = True
+        body = self.check("/items/1/recipes", 503, "GAME_DATA_UNAVAILABLE").json()
+        self.assertEqual(body["message"], "Os dados do jogo não estão disponíveis no momento.")
+        self.assertEqual(body["action"], "Consulte os preços ou volte mais tarde.")
+
     def test_item_not_found(self):
         self.sources.prices[1] = {
             "name": "Pedra", "id": 1, **dict.fromkeys(
@@ -60,7 +65,7 @@ class ErrorTests(unittest.TestCase):
         }
         not_traded = self.check("/market/1", 404, "ITEM_NOT_FOUND").json()
         self.assertIn("Mercado Central", not_traded["message"])
-        for path in ("/items/999", "/items/999/recipes", "/items/999/versions"):
+        for path in ("/items/999", "/items/999/recipes", "/items/999/versions", "/items/999/icon"):
             with self.subTest(path=path):
                 unknown = self.check(path, 404, "ITEM_NOT_FOUND").json()
                 self.assertNotIn("Mercado", unknown["message"])
@@ -76,7 +81,7 @@ class ErrorTests(unittest.TestCase):
             ("/browse", {"sub": "nada"}, "INVALID_CATEGORY"),
             ("/items/1/sources/nada", {}, "INVALID_SOURCE"),
             *((path, {}, "INVALID_ITEM_ID") for path in (
-                "/items/0", "/items/x/recipes", "/items/0/byproducts", "/items/-1/versions", "/items/0/sources",
+                "/items/0", "/items/x/recipes", "/items/0/byproducts", "/items/-1/versions", "/items/0/sources", "/items/x/icon",
                 "/market/2147483648",
             )),
         ):

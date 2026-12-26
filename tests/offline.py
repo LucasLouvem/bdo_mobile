@@ -1,9 +1,10 @@
-"""Fontes externas simuladas. Qualquer endereço não previsto falha o teste."""
+"""Arsha e dados do jogo simulados. Qualquer endereço não previsto falha o teste."""
 
 import asyncio
 import os
 import runpy
 import sys
+from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
@@ -15,78 +16,108 @@ API = Path(__file__).resolve().parents[1] / "api"
 if str(API) not in sys.path:
     sys.path.insert(0, str(API))
 
+import game
+from errors import GameDataUnavailable
+from game import GameInput, GameItem, GameName, GameRecipe, GameRecipes, GameSources
 
-def velia(pt=None, us=None, category=None):
-    entry = {"locale_name": {"pt": pt, "us": us}}
-    return entry if category is None else {**entry, "category_primary": category}
-
-
-def wiki_item(item_id, name, made_by=(), byproducts=(), **data):
-    return {
-        "id": str(item_id), "name": name, "slug": name.lower().replace(" ", "-"),
-        "data": data,
-        "relations": [{"id": recipe, "kind": "recipes", "role": "madeBy"} for recipe in made_by]
-        + [{"id": recipe, "kind": "recipes", "role": "byproductRecipes"} for recipe in byproducts]
-        + [{"id": "1-0", "kind": "recipes", "role": "usedIn"}],
-    }
+PATCH = date(2026, 12, 24)
 
 
-def wiki_recipe(recipe_id, inputs, kind="HEAT", names=None, **data):
-    output = recipe_id.split("-")[0]
-    return {
-        "id": recipe_id,
-        "data": {
-            "type": kind, "output": f"urn::item:{output}",
-            "inputs": [{"count": count, "item": ref} for ref, count in inputs], **data,
-        },
-        "relations": [
-            {"key": key, "kind": "items", "role": role, "name": name}
-            for key, name in (names or {}).items()
-            for role in ("ingredient", "output", "byproductOf")
-        ],
-    }
+class FakeGame:
+    """Os dados do jogo, sem banco. A leitura real é testada em test_game_data.py."""
+
+    def __init__(self):
+        self.records = {}
+        self.made = []
+        self.places = {}
+        self.icons = None
+        self.down = False
+        # Enquanto verdadeiro, a lista de nomes não chega.
+        self.stuck = False
+        self.name_reads = 0
+        self._names = None
+
+    def add(self, item_id, name=None, icon=False, **fields):
+        self.records[item_id] = GameItem(
+            id=item_id, name=name, iconUrl=f"/items/{item_id}/icon" if icon else None,
+            patch=PATCH, **fields,
+        )
+        self._names = None
+
+    def add_recipe(self, output, *inputs, kind="COOK", **fields):
+        """Cada ingrediente é (id, quantidade) ou (id, quantidade, aprimoramento)."""
+        self.made.append(GameRecipe(
+            id=len(self.made), output_id=output, type=kind,
+            inputs=[GameInput(**dict(zip(("id", "count", "level"), i, strict=False))) for i in inputs],
+            **fields,
+        ))
+
+    async def names(self):
+        self.name_reads += 1
+        while self.stuck:
+            await asyncio.sleep(0.005)
+        self._check()
+        if self._names is None:
+            self._names = {i: name for i, name in self._all_names().items() if name.name}
+        return self._names
+
+    async def items(self, item_ids):
+        self._check()
+        return {i: self.records[i] for i in item_ids if i in self.records}
+
+    async def recipes(self, item_id):
+        return self._citing(item_id, "output_id")
+
+    async def byproducts(self, item_id):
+        return self._citing(item_id, "byproduct_of")
+
+    async def sources(self, item_id):
+        self._check()
+        return GameSources(**self.places.get(item_id, {})) if item_id in self.records else None
+
+    def _check(self):
+        if self.down:
+            raise GameDataUnavailable
+
+    def _all_names(self):
+        return {i: GameName(r.name, r.iconUrl, r.category) for i, r in self.records.items()}
+
+    def _citing(self, item_id, field):
+        self._check()
+        if item_id not in self.records:
+            return None
+        found = [recipe for recipe in self.made if getattr(recipe, field) == item_id]
+        return GameRecipes(found, self._all_names())
 
 
 class Sources:
-    """Estado das fontes. `down` guarda as que falham e como: status HTTP ou "timeout"."""
+    """Estado das fontes. `down` guarda o que falha na Arsha e como: status HTTP ou "timeout"."""
 
     def __init__(self):
+        # Nulo, os dados do jogo vêm do banco.
+        self.game = FakeGame()
+        # Nomes em português e em inglês, por ID.
         self.arsha = {}
         # Categoria, subcategoria e total de vendas, por ID.
         self.sales = {}
-        self.velia = {}
-        self.items = {}
-        self.recipes = {}
-        self.nodes = {}
         self.prices = {}
         self.down = {}
         self.calls = []
-        # Só a bdodb.wiki tem limite de pedidos simultâneos; Arsha e Velia não entram na conta.
-        self.active = self.peak = 0
         self.delay = 0
-        # Hosts que não respondem enquanto estiverem aqui.
-        self.stuck = set()
+        # Enquanto verdadeiro, a Arsha não responde.
+        self.stuck = False
 
     async def __call__(self, request):
-        wiki = request.url.host == "bdodb.wiki"
-        self.active += wiki
-        self.peak = max(self.peak, self.active)
-        try:
-            await asyncio.sleep(self.delay)
-            while request.url.host in self.stuck:
-                await asyncio.sleep(0.005)
-            return self.respond(request)
-        finally:
-            self.active -= wiki
+        await asyncio.sleep(self.delay)
+        while self.stuck:
+            await asyncio.sleep(0.005)
+        return self.respond(request)
 
     def respond(self, request):
         url = request.url
         self.calls.append(url.path)
         if request.method != "GET":
             raise AssertionError(f"Método inesperado: {request.method}")
-        if url.host == "raw.githubusercontent.com":
-            body = {str(i): {"id": i, **entry} for i, entry in self.velia.items()}
-            return self.reply("velia", request, body)
         if url.host == "api.arsha.io" and url.path.endswith("/market"):
             index = ("pt", "en").index(url.params["lang"])
             keys = ("mainCategory", "subCategory", "totalTrades")
@@ -98,9 +129,6 @@ class Sources:
             return self.reply(source if source in self.down else "arsha", request, body)
         if url.host == "api.arsha.io" and url.path.endswith("/item"):
             return self.reply("prices", request, self.prices.get(int(url.params["id"])))
-        if url.host == "bdodb.wiki":
-            kind, record_id = url.path.removeprefix("/api/catalogue/").split("/")
-            return self.reply(kind, request, getattr(self, kind).get(record_id))
         raise AssertionError(f"Requisição externa inesperada: {url}")
 
     def reply(self, source, request, body):
@@ -113,38 +141,26 @@ class Sources:
             return httpx.Response(404, text="<html>")
         return httpx.Response(200, text=body) if isinstance(body, str) else httpx.Response(200, json=body)
 
-    def add_item(self, *args, **data):
-        record = wiki_item(*args, **data)
-        self.items[record["id"]] = record
 
-    def add_sources(self, item_id, gathered_from=(), **roles):
-        """Relações de obtenção: papel e nomes, ou (id, nome) nos nodes."""
-        record = self.items[str(item_id)]
-        record["data"]["gatheredFrom"] = list(gathered_from)
-        for role, names in roles.items():
-            for n, name in enumerate(names):
-                key, name = name if isinstance(name, tuple) else (f"{role}-{n}", name)
-                record["relations"].append({"id": key, "role": role, "name": name})
-
-    def add_node(self, node_id, place):
-        relations = [{"id": "1", "role": "links", "name": "Outro lugar"}]
-        if place:
-            relations.append({"id": "2", "role": "managerNode", "name": place})
-        self.nodes[node_id] = {"id": node_id, "name": "Mining", "relations": relations}
-
-    def add_recipe(self, *args, **data):
-        record = wiki_recipe(*args, **data)
-        self.recipes[record["id"]] = record
+def price(item_id, base=1, **fields):
+    """Uma faixa de preço no formato da Arsha."""
+    zeros = dict.fromkeys(("sid", "minEnhance", "maxEnhance", "currentStock", "totalTrades",
+                           "lastSoldPrice", "lastSoldTime"), 0)
+    return {"name": "X", "id": item_id, **zeros, "basePrice": base, "priceMin": 1, "priceMax": 200, **fields}
 
 
-def start_app(test, sources, cache=None, database=None):
+def start_app(test, sources, cache=None, database=None, game_dir=None):
     """Aplicação real, com caches novos, ligada às fontes simuladas. Sem banco por padrão."""
-    values = {"CACHE_SOURCES": cache, "DATABASE_URL": database}
-    with patch.object(sys, "path", [str(API), *sys.path]), patch.dict(os.environ):
+    values = {"CACHE_SOURCES": cache, "DATABASE_URL": database, "GAME_DATA_DIR": game_dir}
+    real = game.Game
+    with (
+        patch.object(sys, "path", [str(API), *sys.path]), patch.dict(os.environ),
+        patch("game.Game", lambda *args: sources.game or real(*args)),
+    ):
         for name, value in values.items():
             os.environ.pop(name, None)
             if value is not None:
-                os.environ[name] = value
+                os.environ[name] = str(value)
         module = runpy.run_path(str(API / "main.py"))
 
     async def offline_client():

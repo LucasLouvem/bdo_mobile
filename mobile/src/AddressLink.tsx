@@ -6,22 +6,18 @@ import { Platform, Pressable, type GestureResponderEvent, type PressableProps } 
  */
 export function AddressLink({
   address,
-  external = false,
   onPress,
   ...props
-}: PressableProps & { address: string; external?: boolean; onPress: () => void }) {
+}: PressableProps & { address: string; onPress: () => void }) {
   if (Platform.OS !== 'web') return <Pressable accessibilityRole="button" {...props} onPress={onPress} />;
 
   function follow(event: GestureResponderEvent) {
     const { ctrlKey, metaKey, shiftKey } = event as unknown as MouseEvent;
-    if (external || ctrlKey || metaKey || shiftKey) return;
+    if (ctrlKey || metaKey || shiftKey) return;
     event.preventDefault();
     onPress();
   }
 
-  const link = {
-    href: address,
-    hrefAttrs: external ? { target: '_blank', rel: 'noopener noreferrer' } : undefined,
-  };
+  const link = { href: address };
   return <Pressable {...props} {...link} onPress={follow} />;
 }

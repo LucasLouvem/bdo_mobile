@@ -60,6 +60,7 @@ const TITLES: Record<string, string> = {
   UPSTREAM_RATE_LIMITED: 'Muitas consultas',
   UPSTREAM_UNAVAILABLE: 'Fonte indisponível',
   UPSTREAM_INVALID_RESPONSE: 'Fonte indisponível',
+  GAME_DATA_UNAVAILABLE: 'Dados do jogo indisponíveis',
   ITEM_NOT_FOUND: 'Item não encontrado',
   INVALID_QUERY: 'Nome inválido',
   INVALID_CATEGORY: 'Categoria inválida',

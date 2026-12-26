@@ -4,7 +4,7 @@ App Android e site feitos do mesmo código, em React Native, Expo SDK 58, Expo R
 
 O app abre com os itens mais vendidos e uma faixa de categorias. A lista cresce de 30 em 30 ao rolar e só traz itens do mercado; os não negociáveis aparecem na busca. Limpar a busca volta à categoria. Se a lista falhar, a busca continua funcionando.
 
-O usuário digita o nome em português ou inglês, toca em Buscar, escolhe um item da lista e vê a ficha (imagem, categoria, descrição, atributos, classes e fonte), a receita e o mercado. Cada parte carrega em separado: se uma falhar, as outras continuam.
+O usuário digita o nome em português ou inglês, toca em Buscar, escolhe um item da lista e vê a ficha (imagem, categoria, descrição, atributos, classes e origem dos dados), a receita e o mercado. Cada parte carrega em separado: se uma falhar, as outras continuam.
 
 Se fabricar o item pode render outro, a seção Subprodutos o mostra; na ficha do subproduto, a receita indica o item principal. Tocar em um ingrediente, subproduto ou principal abre a ficha dele. Voltar, na tela ou no Android, retorna à ficha anterior, em qualquer profundidade, e depois à lista, na mesma posição e sem consultar de novo. Na tela de resultados, o botão voltar do Android limpa a busca. O app não grava nada no aparelho.
 
@@ -46,7 +46,7 @@ O `overrides` do `package.json` usa `minimatch` 11 no `@expo/fingerprint`, porqu
 
 Na ficha, só o identificador do fim vale. O nome é decorativo: um link com nome antigo abre o item certo, com o nome vindo da API. Endereço, categoria ou item que não existe mostra a página não encontrada, com um caminho para o início. Em um link direto, Voltar leva ao início.
 
-O site usa a saída `single` do Expo (`web.output` em `app.json`): um só `index.html` para todos os endereços. A saída `static` geraria uma página por item, o que exigiria consultar o catálogo inteiro nas fontes durante o build. Em troca, o servidor precisa devolver o `index.html` para qualquer endereço sem arquivo, a página não encontrada responde com status 200 e o HTML inicial é igual em todos os links.
+O site usa a saída `single` do Expo (`web.output` em `app.json`): um só `index.html` para todos os endereços. A saída `static` geraria uma página por item, o que exigiria consultar o catálogo inteiro durante o build. Em troca, o servidor precisa devolver o `index.html` para qualquer endereço sem arquivo, a página não encontrada responde com status 200 e o HTML inicial é igual em todos os links.
 
 O título da aba e a descrição mudam por página, mas só depois que o JavaScript roda. Por isso a prévia de um link em redes sociais mostra apenas o nome do site: ela exigiria uma página gerada por item ou um servidor.
 
@@ -72,7 +72,7 @@ Arquivos existentes têm prioridade sobre a regra. Em outra hospedagem, use a eq
 
 As medidas ficam em `src/theme.ts`. A lista usa de uma a três colunas, conforme a largura, e a ficha usa duas a partir de 900 px. O conteúdo tem até 1.200 px e fica no centro. Um celular em pé tem sempre uma coluna; um tablet largo segue a mesma regra do site.
 
-No site, itens, categorias e fonte são links: Ctrl, Shift, Cmd ou o botão do meio abrem outra aba. O foco do teclado tem contorno, Enter busca e Esc fecha o modal. O site não grava nada no navegador.
+No site, itens e categorias são links: Ctrl, Shift, Cmd ou o botão do meio abrem outra aba. O foco do teclado tem contorno, Enter busca e Esc fecha o modal. O site não grava nada no navegador.
 
 ## Estrutura
 
@@ -94,7 +94,7 @@ No site, itens, categorias e fonte são links: Ctrl, Shift, Cmd ou o botão do m
 - `src/Document.web.tsx`: título, descrição e contorno do foco, só no site.
 - `src/theme.ts`: as cores e as medidas.
 
-O contrato da API está em [`../api/README.md`](../api/README.md#contratos). O app desiste após 25 segundos na busca, na ficha, na receita e nas versões, e 12 nos preços. Os prazos da API são menores (cerca de 20 e 8), para que o erro dela chegue primeiro. A primeira busca é a mais lenta, porque a API baixa o catálogo.
+O contrato da API está em [`../api/README.md`](../api/README.md#contratos). O app desiste após 25 segundos na busca, na ficha, na receita e nas versões, e 12 nos preços. Os prazos da API são menores (cerca de 20 e 8), para que o erro dela chegue primeiro. A primeira busca é a mais lenta, porque a API baixa as listas do mercado.
 
 O app mostra `message` e `action` da API. Sem conexão, prazo esgotado, resposta inválida e URL ausente usam o mesmo formato, com `statusCode` nulo. Um erro fora do formato vira o genérico; o texto recebido nunca aparece.
 
@@ -102,8 +102,12 @@ O modal abre quando a falha impede o que a pessoa pediu: a busca, a lista inicia
 
 Na busca, a API devolve todos os resultados, e a tela os mostra de 30 em 30: ao chegar ao fim da lista ou ao tocar em Mostrar mais. A lista inclui itens que não são negociados no mercado; ao abrir um deles, o app avisa. Se a API sinalizar um resultado incompleto, a lista traz um aviso com Tentar de novo.
 
-A seção Como conseguir mostra pesca, coleta, caça, produção em nodes e compra de NPC. Os lugares que faltam carregam só a pedido, em páginas. Ela some quando não há dados ou quando a fonte não tem o item.
+A descrição é o texto do jogo. Se for longa, aparece o começo com Ver mais. O que o texto não diz fica em Outros efeitos.
 
-Registros com os mesmos nomes nos dois idiomas formam uma linha. A ficha dá acesso aos outros em Outras versões, que mostra só o que difere da ficha aberta.
+A seção Como conseguir mostra coleta, produção em nodes e compra de NPC. O que passa dos primeiros carrega só a pedido, em páginas. Ela some quando não há dados. Uma forma que o app não conhece fica de fora.
 
-Itens fora do mercado chegam sem imagem na receita. O app as pede em seguida, em lotes de 20, só para as receitas à mostra e até 60 por ficha. Sem imagem, ou se ela falhar, aparece um ícone padrão. Os tipos de receita usam os termos listados em [`../api/README.md`](../api/README.md#termos-em-português); um tipo desconhecido aparece como Produção. Quando um ingrediente aceita substitutos, o cartão os lista separados por “ou”, e cada um abre a própria ficha. Cartões do mesmo tipo são numerados. O local da oficina não aparece, porque a fonte só o traz em inglês.
+Registros com os mesmos nomes formam uma linha. A ficha dá acesso aos outros em Outras versões, que mostra só o que difere da ficha aberta.
+
+Um `iconUrl` que começa com `/` é completado com o endereço da API. Sem imagem, ou se ela falhar, aparece um ícone padrão. Um ingrediente sem quantidade conhecida mostra “Quantidade não informada”, e o aprimoramento exigido fica ao lado do nome. Os tipos de receita usam os termos listados em [`../api/README.md`](../api/README.md#termos-em-português); um tipo desconhecido aparece como Produção. Quando um ingrediente aceita substitutos, o cartão os lista separados por “ou”, e cada um abre a própria ficha. Cartões do mesmo tipo são numerados. O nome da oficina vem na API, mas ainda não aparece na tela.
+
+O aviso de projeto de fãs fica no início da lista Todos.

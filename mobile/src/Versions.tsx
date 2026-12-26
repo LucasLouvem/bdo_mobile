@@ -72,9 +72,9 @@ export function Versions({ info, onOpen }: { info: ItemInfo; onOpen: (item: Sear
 function VersionDifferences({ current, version }: { current: ItemInfo; version: ItemVersion }) {
   const before = comparable(current);
   const after = comparable(version);
-  // Sem registro na fonte, ou com ele vazio, não dá para afirmar que é igual nem diferente.
-  if (version.sourceUrl === null || Object.keys(after).length === 0) {
-    return <Text style={styles.muted}>Sem detalhes na fonte</Text>;
+  // Sem dados, ou com os de outra fonte, não dá para afirmar que é igual nem diferente.
+  if (version.source !== current.source || Object.keys(after).length === 0) {
+    return <Text style={styles.muted}>Sem atributos para comparar</Text>;
   }
   const labels = [...new Set([...Object.keys(after), ...Object.keys(before)])];
   const changed = labels.filter((label) => before[label] !== after[label]);

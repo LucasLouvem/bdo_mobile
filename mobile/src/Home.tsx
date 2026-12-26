@@ -202,6 +202,8 @@ function HomeList({
 }
 
 const ALL_SUBS = 'tudo';
+const FAN_NOTICE =
+  'Projeto de fãs, sem vínculo com a Pearl Abyss. Black Desert e seu conteúdo pertencem à Pearl Abyss.';
 
 function HomeHeader({
   home,
@@ -218,6 +220,8 @@ function HomeHeader({
       : [];
   return (
     <View style={styles.result}>
+      {/* No topo: a lista cresce ao rolar, e no fim dela quase ninguém o veria. */}
+      {home.category === ALL && <Text style={styles.note}>{FAN_NOTICE}</Text>}
       {subs.length > 0 && (
         <Filters
           label="Tipos"

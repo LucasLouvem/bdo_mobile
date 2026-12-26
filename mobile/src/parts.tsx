@@ -15,7 +15,7 @@ import { AddressLink } from './AddressLink';
 import { itemAddress } from './addresses';
 import { canRetry, type AppError } from './errors';
 import { useLayout } from './layout';
-import type { Filter, SearchItem } from './market';
+import { imageAddress, type Filter, type SearchItem } from './market';
 import { styles } from './styles';
 import { colors } from './theme';
 
@@ -207,7 +207,7 @@ export function ItemImage({ uri, size }: { uri: string | null; size: number }) {
     <View style={[styles.image, { width: size, height: size }]}>
       {uri !== null && uri !== failedUri ? (
         <Image
-          source={{ uri }}
+          source={{ uri: imageAddress(uri) }}
           style={{ width: size, height: size }}
           resizeMode="contain"
           onError={() => setFailedUri(uri)}

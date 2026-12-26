@@ -34,13 +34,12 @@ function api(url) {
     return [200, {total: 95, items: page(1000 + offset, Math.min(30, 95 - offset))}]
   }
   if (route === '/search') return [200, page(2000, 50)]
-  if (route === '/icons') return [200, {}]
   if (id === 999) return error(404, 'ITEM_NOT_FOUND')
   if (route.endsWith('/sources')) return [200, []]
   if (route.endsWith('/recipes')) return [200, [{ids: ['r'], type: 'COOK', station: null, ingredients: page(3000, 4).map(i => ({...i, quantity: 2}))}]]
   if (route.startsWith('/market/')) return [200, {...item(id), region: 'sa', enhancements: [price]}]
   if (route.startsWith('/items/')) return [200, {...item(id), category: 'Consumível', description: 'Efeitos: EXP de Saúde +75.',
-    stats: {Peso: '0,1 LT'}, classes: [], sourceUrl: 'https://bdocodex.invalid/', versions: 1}]
+    stats: {Peso: '0,1 LT'}, classes: [], source: 'Dados do jogo na SA', versions: 1}]
   return error(404, 'NOT_FOUND')
 }
 
@@ -218,9 +217,6 @@ const tests = {
     // Sem tecla, abre aqui mesmo, sem recarregar o site.
     await run('window.same=true'); await click('Minério 1000')
     await until(`${place}==='/item/minerio-1000-1000'`); assert.equal(await run('window.same'), true)
-    await shows('Fonte: BDO Database')
-    const source = await run(`(a=>[a.href,a.target,a.rel])([...document.querySelectorAll('a')].find(a=>a.innerText.startsWith('Fonte')))`)
-    assert.deepEqual(source, ['https://bdocodex.invalid/', '_blank', 'noopener noreferrer'])
     assert.equal(await run(`[...document.querySelectorAll('a')].find(a=>a.innerText.startsWith('Madeira de Lei 3001')).getAttribute('href')`), '/item/madeira-de-lei-3001-3001')
   },
   async 'Título e descrição por página'({visit, until, run}) {

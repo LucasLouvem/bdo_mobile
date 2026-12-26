@@ -90,7 +90,7 @@ const detail={...iron,region:'SA',enhancements:[{
 const dagger={id:694127,name:'Adaga Tuvala',nameEn:'Tuvala Dagger'}
 const info={...dagger,description:'Uma adaga forjada para aventureiros de temporada.',
   category:'Arma secundária',iconUrl:'https://mock.invalid/adaga.png',
-  stats:{PA:'4–6',PD:'4',Precisão:'1',Evasão:'2','Redução de dano':'2',Peso:'5'},classes:['Caçadora','Mago','Bruxa'],sourceUrl:'https://mock.invalid/adaga'}
+  stats:{PA:'4–6',PD:'4',Precisão:'1',Evasão:'2','Redução de dano':'2',Peso:'5'},classes:['Caçadora','Mago','Bruxa']}
 let iconUrl=info.iconUrl, marketStatus=404
 const calls=[]
 const empty='zzzinexistenteqaquatro'
@@ -100,7 +100,7 @@ global.fetch=async url=>{
   if(/\/recipes$/.test(target.pathname)) return Response.json([])
   if(target.pathname==='/browse') return Response.json(home()[1])
   if(target.pathname==='/categories') return Response.json(CATEGORIES[1])
-  if(target.pathname==='/items/4001') return Response.json({...iron,category:null,description:null,stats:{},classes:[],sourceUrl:null})
+  if(target.pathname==='/items/4001') return Response.json({...iron,category:null,description:null,stats:{},classes:[]})
   if(target.pathname==='/items/694127') return Response.json({...info,iconUrl})
   if(target.pathname==='/market/694127')
     return Response.json((marketStatus===404?NOT_TRADED:fail('UPSTREAM_UNAVAILABLE',marketStatus))[1],{status:marketStatus})
@@ -271,7 +271,7 @@ const names={[BRONZE]:['Barra de Bronze','Bronze Ingot'],[COPPER]:['Fragmento do
 const row=id=>({id,name:names[id][0],nameEn:names[id][1],iconUrl:null})
 const recipe=(id,...ingredients)=>({ids:[id+'-0'],type:'HEAT',station:null,ingredients})
 const uses=(id,quantity)=>({...row(id),quantity})
-const facts=id=>({...row(id),category:'Material',description:null,stats:{Peso:names[id][1].length+' LT'},classes:[],sourceUrl:null,versions:1})
+const facts=id=>({...row(id),category:'Material',description:null,stats:{Peso:names[id][1].length+' LT'},classes:[],versions:1})
 // Cada rota devolve [status, corpo] ou uma promessa disso.
 function world(t,overrides={}){
   const routes={'/search':[200,[row(BRONZE)]],'/browse':home(),'/categories':CATEGORIES}
@@ -385,13 +385,98 @@ test('Resposta atrasada fica na ficha que a pediu',async t=>{
   assert.doesNotMatch(shown(),/Minério de Cobre/)
 })
 
-test('Ingrediente que não é item aparece, mas não abre ficha',async t=>{
-  const group={id:null,name:'Any Ore',nameEn:'Any Ore',iconUrl:null,quantity:2}
-  const unnamed={id:54099,name:null,nameEn:null,iconUrl:null,quantity:3}
-  await openBronze(t,{[`/items/${BRONZE}/recipes`]:[200,[recipe(BRONZE,group,unnamed)]]})
-  assert.match(shown(),/Any Ore.*Item sem nome/)
-  assert.ok(!all('Pressable').some(b=>/Any Ore/.test(text(b))))
+test('Busca em inglês e ingredientes de mesmo nome abrem cada um pelo próprio identificador',async t=>{
+  // O outro registro de mesmo nome tem ficha e receita próprias.
+  const TWIN=54098, twin={...uses(COPPER,2),id:TWIN}
+  world(t,{[`/items/${BRONZE}/recipes`]:[200,[recipe(BRONZE,uses(COPPER,5),twin)]],
+    [`/items/${TWIN}`]:[200,{...facts(COPPER),id:TWIN,description:'O outro.'}],[`/items/${TWIN}/recipes`]:[200,[]],
+    [`/market/${TWIN}`]:NOT_TRADED})
+  await mount(t)
+  await search('Bronze Ingot')
+  assert.equal(calls.filter(c=>c.pathname==='/search').at(-1).searchParams.get('q'),'Bronze Ingot')
+  await tap(/Barra de Bronze/)
+  const parts=id=>['/items/'+id,`/items/${id}/recipes`,`/items/${id}/sources`,'/market/'+id]
+  for(const [index,id] of [[1,TWIN],[0,COPPER]]){
+    calls.length=0
+    const buttons=all('Pressable').filter(b=>/Fragmento do Cobre/.test(text(b)))
+    assert.equal(buttons.length,2)
+    await act(async()=>{await buttons[index].props.onPress()})
+    assert.deepEqual(calls.map(c=>c.pathname).sort(),parts(id).sort())
+    assert.equal(/O outro\./.test(shown()),id===TWIN)
+    assert.doesNotMatch(shown(),/54098/)
+    noIdsHere()
+    await tap(/^Voltar/)
+    assert.equal(title(),'Barra de Bronze')
+  }
+})
+
+test('Ingrediente sem nome aparece e abre a ficha',async t=>{
+  await openBronze(t,{[`/items/${BRONZE}/recipes`]:[200,[recipe(BRONZE,{id:54099,name:null,nameEn:null,iconUrl:null,quantity:3})]]})
+  assert.match(shown(),/Item sem nome 3×/)
+  assert.ok(all('Pressable').some(b=>/Item sem nome/.test(text(b))))
   noIdsHere()
+})
+
+// DEV-019: dados do jogo.
+test('Quantidade desconhecida nunca vira número, e o aprimoramento fica junto do ingrediente',async t=>{
+  await openBronze(t,{[`/items/${BRONZE}/recipes`]:[200,[
+    recipe(BRONZE,uses(COPPER,null),uses(ORE,null)),
+    {...recipe(BRONZE,{...uses(COPPER,1),level:3},uses(ORE,2)),ids:['b'],type:'COOK'}]]})
+  assert.match(shown(),/Aquecimento Quantidade não informada Fragmento do Cobre Copper Shard Minério de Cobre Copper Ore Culinária/)
+  assert.match(shown(),/Culinária Fragmento do Cobre Copper Shard Aprimoramento \+3 1× Minério de Cobre Copper Ore 2×/)
+  assert.doesNotMatch(shown(),/null|NaN/)
+})
+
+test('Texto longo mostra o começo e Ver mais; curto aparece inteiro',async t=>{
+  const long='Sopa do jogo.\n\n'+'palavra '.repeat(60)+'fim do texto'
+  const routes=await openBronze(t,{[`/items/${BRONZE}`]:[200,{...facts(BRONZE),description:long,effects:['EXP de Saúde +75'],source:'Dados do jogo na SA'}]})
+  assert.match(shown(),/Sopa do jogo\.[^]*palavra… Ver mais Outros efeitos EXP de Saúde \+75 Atributos/)
+  assert.match(shown(),/Fonte: Dados do jogo na SA/)
+  assert.doesNotMatch(shown(),/fim do texto/)
+  await tap(/^Ver mais$/)
+  assert.match(shown(),/fim do texto/)
+  assert.doesNotMatch(shown(),/Ver mais|…/)
+  await act(async()=>ui.unmount())
+  routes[`/items/${BRONZE}`]=[200,{...facts(BRONZE),description:Array(9).fill('a').join('\n')}]
+  await mount(t); await search('Bronze'); await tap(/Barra de Bronze/)
+  assert.match(shown(),/Ver mais/,'muitas linhas curtas também')
+  await act(async()=>ui.unmount())
+  routes[`/items/${BRONZE}`]=[200,{...facts(BRONZE),description:'Curto.',effects:[]}]
+  await mount(t); await search('Bronze'); await tap(/Barra de Bronze/)
+  assert.match(shown(),/Curto\./)
+  assert.doesNotMatch(shown(),/Ver mais|Outros efeitos|Fonte/)
+  await act(async()=>ui.unmount())
+  routes[`/items/${BRONZE}`]=[200,{...facts(BRONZE),description:'a\nb\nc\nd\ne\nFim da frase.\n'+'g\n'.repeat(9)}]
+  await mount(t); await search('Bronze'); await tap(/Barra de Bronze/)
+  assert.match(shown(),/Fim da frase… Ver mais/)
+})
+
+test('Sem os dados do jogo, a ficha fica com o que o mercado tem e o aviso não culpa a conexão',async t=>{
+  const missing=fail('GAME_DATA_UNAVAILABLE',503,'Os dados do jogo não estão disponíveis no momento.','Consulte os preços ou volte mais tarde.')
+  await openBronze(t,{[`/items/${BRONZE}/recipes`]:missing,[`/items/${BRONZE}/sources`]:missing,[`/market/${BRONZE}`]:[200,{...detail,id:BRONZE}]})
+  assert.ok(!all('Modal').length)
+  assert.match(shown(),/Os dados do jogo não estão disponíveis.*129\.000/)
+  assert.doesNotMatch(shown(),/internet|conex/i)
+})
+
+test('Imagem do jogo vem da API, e endereço estranho é recusado',async t=>{
+  await openBronze(t,{[`/items/${BRONZE}/recipes`]:[200,[recipe(BRONZE,{...uses(COPPER,5),iconUrl:'/items/7/icon'})]],
+    [`/items/${BRONZE}`]:[200,{...facts(BRONZE),iconUrl:'https://mock.invalid/mercado.png'}]})
+  assert.deepEqual(all('Image').map(n=>n.props.source.uri),['https://mock.invalid/mercado.png','https://mock.invalid/items/7/icon'])
+  for(const iconUrl of ['http://inseguro/x.png','//outro.invalid/x.png','javascript:1','']){
+    await act(async()=>ui.unmount())
+    await openBronze(t,{[`/items/${BRONZE}/recipes`]:[200,[recipe(BRONZE,{...uses(COPPER,5),iconUrl})]]})
+    assert.match(shown(),/Receita indisponível/,iconUrl)
+  }
+})
+
+test('Aviso de projeto de fãs aparece uma vez, só no início',async t=>{
+  world(t,{'/browse':home([row(BRONZE)])})
+  await mount(t)
+  const notice=/Projeto de fãs, sem vínculo com a Pearl Abyss\. Black Desert e seu conteúdo pertencem à Pearl Abyss\./g
+  assert.equal(shown().match(notice)?.length,1)
+  await tap(/Materiais/)
+  assert.doesNotMatch(shown(),notice)
 })
 
 test('Muitas receitas ficam recolhidas',async t=>{
@@ -404,16 +489,16 @@ test('Muitas receitas ficam recolhidas',async t=>{
 })
 
 test('Versões mostram só diferenças reais',async t=>{
-  const other=over=>({...facts(BRONZE),tradable:false,sourceUrl:'https://mock.invalid/x',...over})
-  const page=[200,{total:12,versions:[other({id:1}),other({id:2,stats:{Peso:'99 LT'}}),other({id:3,stats:{},sourceUrl:null}),
-    // Registro que existe na fonte, mas vazio.
+  const other=over=>({...facts(BRONZE),tradable:false,source:'Jogo',...over})
+  const page=[200,{total:12,versions:[other({id:1}),other({id:2,stats:{Peso:'99 LT'}}),other({id:3,source:'Arsha'}),
+    // Registro que existe no jogo, mas vazio.
     other({id:5,stats:{},category:null})]}]
   const path=`/items/${BRONZE}/versions?offset=`
-  await openBronze(t,{[`/items/${BRONZE}`]:[200,{...facts(BRONZE),versions:13}],[path+0]:page,
+  await openBronze(t,{[`/items/${BRONZE}`]:[200,{...facts(BRONZE),source:'Jogo',versions:13}],[path+0]:page,
     [path+4]:[200,{total:12,versions:[other({id:4,category:'Consumível'})]}]})
   assert.ok(!calls.some(c=>/versions/.test(c.pathname)),'versões só sob demanda')
   await tap(/Outras versões \(12\)/)
-  assert.match(shown(),/Mesmos dados desta ficha.*99 LT.*Sem detalhes na fonte.*Sem detalhes na fonte/)
+  assert.match(shown(),/Mesmos dados desta ficha.*99 LT.*Sem atributos para comparar.*Sem atributos para comparar/)
   assert.doesNotMatch(shown(),/Não informado/)
   assert.doesNotMatch(shown(),/antig|temporada/i)
   await tap(/Mostrar mais versões/)
@@ -450,7 +535,7 @@ test('Oficina sem nome em português comprovado fica só como Oficina',async t=>
 test('Cada tipo de fabricação tem nome em português',async t=>{
   const labels={HOUSE:'Oficina',HEAT:'Aquecimento',SIMPLE_ALCHEMY:'Alquimia Simples',COOK:'Culinária',
     ALCHEMY:'Alquimia',CRAFT:'Fabricação',DRY:'Desidratação',GRIND:'Moagem',SIMPLE_COOK:'Culinária Simples',
-    FIREWOOD:'Corte de Madeira',SHAKE:'Agitação',GUILD:'Fabricação da Guilda',THINNING:'Diluição',
+    FIREWOOD:'Corte de Madeira',SHAKE:'Agitação',GUILD:'Fabricação da Guilda',THINNING:'Filtragem',
     ROYALGIFT_COOK:'Culinária Imperial',ROYALGIFT_ALCHEMY:'Alquimia Imperial',NEW_TYPE:'Produção'}
   const recipes=Object.keys(labels).map(type=>({...recipe(BRONZE,uses(COPPER,1)),ids:[type],type}))
   await openBronze(t,{[`/items/${BRONZE}/recipes`]:[200,recipes]})
@@ -506,13 +591,6 @@ test('Falha nos subprodutos não derruba o resto e pode ser repetida',async t=>{
   live[path]=ready
   await tap(/Tentar de novo/)
   assert.match(shown(),/Subprodutos.*Fragmento do Cobre/)
-})
-
-test('Principal que não é item aparece, mas não abre ficha',async t=>{
-  const group={id:null,name:'Any Elixir',nameEn:'Any Elixir',iconUrl:null}
-  await openBronze(t,{[`/items/${BRONZE}/recipes`]:[200,[{...recipe(BRONZE,uses(COPPER,1)),byproductOf:group}]]})
-  assert.match(shown(),/Subproduto de Any Elixir/)
-  assert.ok(!all('Pressable').some(b=>/Any Elixir/.test(text(b))))
 })
 
 // Tela inicial com categorias.
@@ -833,12 +911,10 @@ test('Modal acessível',async t=>{
 
 // DEV-012: opções de um ingrediente.
 test('Opções do ingrediente ficam em um cartão, e cada uma abre a própria ficha',async t=>{
-  const group={id:null,name:'Any Ore',nameEn:'Any Ore',iconUrl:null}
-  const options={...recipe(BRONZE,{...uses(COPPER,6),alternatives:[row(ORE),group]},uses(BRONZE,2)),type:'COOK'}
+  const options={...recipe(BRONZE,{...uses(COPPER,6),alternatives:[row(ORE)]},uses(BRONZE,2)),type:'COOK'}
   await openBronze(t,{[`/items/${BRONZE}/recipes`]:[200,[options]]})
-  assert.match(shown(),/Culinária Fragmento do Cobre Copper Shard 6× ou Minério de Cobre Copper Ore 6× ou Any Ore 6× Barra de Bronze/)
+  assert.match(shown(),/Culinária Fragmento do Cobre Copper Shard 6× ou Minério de Cobre Copper Ore 6× Barra de Bronze/)
   assert.doesNotMatch(shown(),/Culinária 1/)
-  assert.ok(!all('Pressable').some(b=>/Any Ore/.test(text(b))))
   noIdsHere()
   for(const name of ['Fragmento do Cobre','Minério de Cobre']){
     await tap(new RegExp('^'+name))
@@ -861,20 +937,20 @@ test('Opções fora do formato são recusadas',async t=>{
 })
 
 // DEV-013: Como conseguir.
-const from=(method,total,places=[],origin=null)=>({method,total,places,origin:origin&&{name:origin,nameEn:origin+' EN'}})
+const from=(method,total,places=[])=>({method,total,places})
 const SOURCES=`/items/${BRONZE}/sources`
-const placesPage=(places,total,nextOffset=null,unnamed=0)=>[200,{total,places,unnamed,nextOffset}]
+const placesPage=(places,total,nextOffset=null)=>[200,{total,places,nextOffset}]
 
-test('Como conseguir vem antes da Receita, agrupado por forma',async t=>{
-  await openBronze(t,{[SOURCES]:[200,[from('fishing',1,['Velia']),from('gathering',2,['Lugar A','Lugar B'],'Bétula'),
-    from('gathering',0,[],'Lobo'),from('nodes',19),from('vendors',1,['Adin'])]]})
-  assert.match(shown(),/12 LT.*Como conseguir Pesca Velia Coleta Bétula Bétula EN Lugar A Lugar B Lobo Lobo EN Produção em nodes Ver os 19 pontos Compra de NPC Adin .*NA\/EU.*Receita/)
-  assert.doesNotMatch(shown(),/Ver todos/)
+test('Como conseguir vem antes da Receita, agrupado por forma; o que a tela não conhece fica de fora',async t=>{
+  await openBronze(t,{[SOURCES]:[200,[from('vendors',1,['Adin · Velia']),from('gathering',2,['Bétula','Lobo']),
+    from('nodes',19,['Lugar A']),from('fishing',1,['Lago'])]]})
+  assert.match(shown(),/12 LT.*Como conseguir Coleta Bétula Lobo Produção em nodes Lugar A Ver todos \(19\) Compra de NPC Adin · Velia .*Receita/)
+  assert.doesNotMatch(shown(),/Lago/)
   noIdsHere()
 })
 
 test('Sem dados, ou em uma API sem a rota, a seção não aparece',async t=>{
-  for(const answer of [[200,[]],fail('ROUTE_NOT_FOUND',404),fail('ITEM_NOT_FOUND',404)]){
+  for(const answer of [[200,[]],[200,[from('fishing',1,['Lago'])]],fail('ROUTE_NOT_FOUND',404),fail('ITEM_NOT_FOUND',404)]){
     await openBronze(t,{[SOURCES]:answer})
     assert.doesNotMatch(shown(),/Como conseguir|Tentar de novo/)
     assert.ok(!isOpen())
@@ -883,9 +959,9 @@ test('Sem dados, ou em uma API sem a rota, a seção não aparece',async t=>{
 })
 
 test('Ver todos carrega os lugares em páginas, sem repetir',async t=>{
-  const path=`${SOURCES}/gathering?origin=B%C3%A9tula%20EN&offset=`
+  const path=`${SOURCES}/gathering?offset=`
   const first=Array.from({length:50},(_,n)=>'Lugar '+n)
-  const routes=await openBronze(t,{[SOURCES]:[200,[from('gathering',52,['Lugar 0','Lugar 1','Lugar 2'],'Bétula')]],
+  const routes=await openBronze(t,{[SOURCES]:[200,[from('gathering',52,['Lugar 0','Lugar 1','Lugar 2'])]],
     [path+0]:placesPage(first,52,50),[path+50]:down()})
   assert.doesNotMatch(shown(),/Lugar 3/)
   await tap(/Ver todos \(52\)/)
@@ -901,117 +977,31 @@ test('Ver todos carrega os lugares em páginas, sem repetir',async t=>{
   assert.doesNotMatch(shown(),/Mostrar mais|Tentar de novo/)
 })
 
-test('Lugares dos nodes só a pedido, e a falha não derruba a ficha',async t=>{
-  const path=`${SOURCES}/nodes?offset=0`
-  const routes=await openBronze(t,{[SOURCES]:[200,[from('nodes',4)]],[path]:down()})
-  assert.ok(!calls.some(c=>/sources\/nodes/.test(c.pathname)))
-  await tap(/Ver os 4 pontos/)
-  assert.ok(!isOpen())
-  assert.match(shown(),/Mensagem da API.*Tentar de novo.*Receita.*Fragmento do Cobre/)
-  routes[path]=placesPage(['Fazenda Bartali','Velia'],4,null,1)
-  await tap(/Tentar de novo/)
-  assert.match(shown(),/Fazenda Bartali Velia 1 ponto sem lugar informado/)
-})
-
-test('Muitas origens ficam recolhidas',async t=>{
-  const many=Array.from({length:11},(_,n)=>from('gathering',1,['Lugar '+n],'Origem '+n))
-  await openBronze(t,{[SOURCES]:[200,many]})
-  assert.doesNotMatch(shown(),/Origem 3/)
-  await tap(/Mostrar todas as 11 origens/)
-  assert.match(shown(),/Origem 10/)
-})
-
 test('Falha da seção fica no local; se toda a ficha falhar, há um só modal',async t=>{
   const routes=await openBronze(t,{[SOURCES]:down()})
   assert.ok(!isOpen())
   assert.match(shown(),/Como conseguir.*indisponível.*Tentar de novo.*Receita.*Fragmento do Cobre/)
-  routes[SOURCES]=[200,[from('fishing',1,['Velia'])]]
+  routes[SOURCES]=[200,[from('vendors',1,['Adin'])]]
   await tap(/Tentar de novo/)
-  assert.match(shown(),/Como conseguir Pesca Velia/)
+  assert.match(shown(),/Como conseguir Compra de NPC Adin/)
   await act(async()=>ui.unmount())
   const all=await openBronze(t,{[SOURCES]:down(),[`/items/${BRONZE}`]:down(),[`/items/${BRONZE}/recipes`]:down(),[`/market/${BRONZE}`]:down()})
   assert.ok(isOpen())
-  all[SOURCES]=[200,[from('fishing',1,['Velia'])]]
+  all[SOURCES]=[200,[from('vendors',1,['Adin'])]]
   await tap(/^Tentar de novo$/)
   assert.ok(!isOpen())
-  assert.match(shown(),/Pesca Velia/)
+  assert.match(shown(),/Compra de NPC Adin/)
 })
 
 test('Voltar conserva os lugares já abertos',async t=>{
-  await openBronze(t,{[SOURCES]:[200,[from('nodes',1)]],[`${SOURCES}/nodes?offset=0`]:placesPage(['Velia'],1)})
-  await tap(/Ver o ponto/)
+  await openBronze(t,{[SOURCES]:[200,[from('nodes',2,['Lago'])]],[`${SOURCES}/nodes?offset=0`]:placesPage(['Lago','Velia'],2)})
+  await tap(/Ver todos/)
   await tap(/^Fragmento do Cobre/)
   assert.doesNotMatch(shown(),/Velia/)
   calls.length=0
   await tap(/^Voltar/)
-  assert.match(shown(),/Produção em nodes Velia/)
+  assert.match(shown(),/Produção em nodes Lago Velia/)
   assert.equal(calls.length,0)
-})
-
-// DEV-014: imagens que faltam na receita.
-const FISH=54201, WATER=54059
-const plain=(id,name)=>({id,name,nameEn:name+' EN',iconUrl:null})
-const uris=()=>all('Image').map(n=>n.props.source.uri)
-const icon=id=>`https://mock.invalid/${id}.webp`
-const iconCalls=()=>calls.filter(c=>c.pathname==='/icons').map(c=>c.searchParams.get('ids'))
-const MARKET_ICON='https://mock.invalid/mercado.png'
-
-test('Imagens que faltam na receita chegam depois, em uma só consulta',async t=>{
-  const [icons,release]=later()
-  await openBronze(t,{'/icons':icons,[`/items/${FISH}/recipes`]:[200,[]],
-    [`/items/${BRONZE}/recipes`]:[200,[{...recipe(BRONZE,{...uses(COPPER,5),iconUrl:MARKET_ICON},
-      {...plain(FISH,'Gobião'),quantity:1,alternatives:[plain(WATER,'Água')]},{...plain(FISH,'Gobião'),quantity:2},
-      {id:null,name:'Grupo',nameEn:'Grupo',iconUrl:null,quantity:1}),byproductOf:row(ORE)}]]})
-  assert.match(shown(),/Gobião.*Água/,'a receita não espera as imagens')
-  assert.deepEqual(uris(),[MARKET_ICON])
-  assert.deepEqual(iconCalls().map(ids=>ids.split(',').map(Number).sort()),[[ORE,WATER,FISH].sort()])
-  await act(async()=>{release([200,{[FISH]:icon(FISH)}])})
-  assert.deepEqual(uris(),[MARKET_ICON,icon(FISH),icon(FISH)])
-  assert.match(shown(),/Água/,'sem imagem, fica o ícone padrão')
-  noIdsHere()
-  // A imagem acompanha o item ao abrir a ficha.
-  await tap(/^Gobião/)
-  assert.ok(uris().includes(icon(FISH)))
-})
-
-test('Falha das imagens não avisa nem abre modal',async t=>{
-  for(const answer of [down(),fail('ROUTE_NOT_FOUND',404),[200,{x:1}],[200,{[FISH]:'http://inseguro'}]]){
-    await openBronze(t,{'/icons':answer,[`/items/${BRONZE}/recipes`]:[200,[recipe(BRONZE,{...plain(FISH,'Gobião'),quantity:1})]]})
-    assert.ok(!isOpen())
-    assert.doesNotMatch(shown(),/Tentar de novo/)
-    assert.deepEqual(uris(),[])
-    await act(async()=>ui.unmount())
-  }
-})
-
-test('Só as receitas à mostra pedem imagens, com limite por ficha',async t=>{
-  const many=Array.from({length:100},(_,n)=>({...recipe(BRONZE,{...plain(60000+n,'M'+n),quantity:1}),ids:['r'+n]}))
-  await openBronze(t,{'/icons':[200,{}],[`/items/${BRONZE}/recipes`]:[200,many]})
-  assert.deepEqual(iconCalls(),['60000,60001,60002'])
-  await tap(/Mostrar todas as 100/)
-  const asked=iconCalls().map(ids=>ids.split(','))
-  assert.ok(asked.every(ids=>ids.length<=20))
-  assert.equal(asked.flat().length,60)
-  assert.equal(new Set(asked.flat()).size,60,'nenhum item é pedido duas vezes')
-})
-
-test('Sem nada faltando, não há consulta; a busca e a lista nunca pedem imagens',async t=>{
-  await openBronze(t,{[`/items/${BRONZE}/recipes`]:[200,[recipe(BRONZE,{...uses(COPPER,5),iconUrl:MARKET_ICON})]]})
-  assert.deepEqual(iconCalls(),[])
-})
-
-test('Imagens atrasadas não mudam outra ficha, e subprodutos também recebem',async t=>{
-  const [icons,release]=later()
-  await openBronze(t,{'/icons':icons,[`/items/${BRONZE}`]:[200,{...facts(BRONZE),hasByproducts:true}],
-    [`/items/${BRONZE}/recipes`]:[200,[recipe(BRONZE,{...uses(COPPER,5),iconUrl:MARKET_ICON})]],
-    [`/items/${BRONZE}/byproducts`]:[200,[plain(FISH,'Gobião')]],
-    [`/items/${COPPER}/recipes`]:[200,[]]})
-  assert.deepEqual(iconCalls(),[String(FISH)])
-  await tap(/^Fragmento do Cobre/)
-  await act(async()=>{release([200,{[FISH]:icon(FISH)}])})
-  assert.ok(!uris().includes(icon(FISH)))
-  await tap(/^Voltar/)
-  assert.ok(uris().includes(icon(FISH)))
 })
 
 // DEV-015: busca com o catálogo ainda incompleto.
@@ -1026,16 +1016,6 @@ test('Busca incompleta mostra o que há, com aviso no local e repetição',async
   assert.match(shown(),/2 itens.*Barra de Bronze.*Fragmento do Cobre/)
   assert.doesNotMatch(shown(),/podem não aparecer|Tentar de novo/)
   assert.deepEqual(queries(),['/search?q=Bronze','/search?q=Bronze'])
-})
-
-// DEV-016.
-test('Caça mostra poucas zonas e Ver todas',async t=>{
-  await openBronze(t,{[SOURCES]:[200,[from('gathering',0,[],'Lobo'),from('hunting',4,['Zona A · Nível 75','Zona B','Zona C']),from('nodes',2)]],
-    [`${SOURCES}/hunting?offset=0`]:placesPage(['Zona A · Nível 75','Zona B','Zona C','Zona D · Nível 50'],4)})
-  assert.match(shown(),/Coleta Lobo .*Caça Zona A · Nível 75 Zona B Zona C Ver todas \(4\) Produção em nodes/)
-  await tap(/Ver todas/)
-  assert.match(shown(),/Zona C Zona D · Nível 50 Produção/)
-  assert.doesNotMatch(shown(),/recomendad|chance/i)
 })
 
 // DEV-017: fetch simulado em todos os testes, e nenhum soquete aberto.

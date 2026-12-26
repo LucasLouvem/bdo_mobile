@@ -1,0 +1,249 @@
+"""Dados do jogo, importados para o nosso banco. É a fonte de tudo que não é preço."""
+
+import logging
+from collections.abc import Awaitable, Callable
+from datetime import date
+from pathlib import Path
+from typing import NamedTuple
+
+import asyncpg
+from pydantic import BaseModel, Json
+
+from effects import Effects
+from errors import GameDataUnavailable
+from store import Store
+
+logger = logging.getLogger("bdo_api")
+
+TIMEOUT_SECONDS = 3.0
+# São uns 76 mil nomes de uma vez, e só a cada importação.
+NAMES_TIMEOUT_SECONDS = 15.0
+
+# Categorias do jogo, no singular usado na ficha. As demais ficam como estão.
+_CATEGORIES = {
+    "Animal": "Montaria",
+    "Aprimoramentos Gerais": "Aprimoramento",
+    "Arma Desperta": "Arma despertada",
+    "Arma Principal": "Arma principal",
+    "Arma Secundária": "Arma secundária",
+    "Consumíveis": "Consumível",
+    "Cristal Mágico": "Cristal mágico",
+    "Ferramentas": "Ferramenta",
+    "Item de Pérola": "Item de pérola",
+    "Pedra de Alquimia": "Pedra de alquimia",
+}
+# Para o equipamento que o jogo não põe em uma categoria do mercado.
+_EQUIPMENT = {
+    "MainWeapon": "Arma principal",
+    "SubWeapon": "Arma secundária",
+    "Armor": "Armadura",
+    "Accessory": "Acessório",
+}
+
+
+class BaseStats(BaseModel):
+    """Atributos sem aprimoramento."""
+
+    ap: float | None = None
+    apMin: float | None = None
+    apMax: float | None = None
+    dp: float | None = None
+    accuracy: float | None = None
+    evasion: float | None = None
+    damageReduction: float | None = None
+    maxHp: float | None = None
+
+
+class GameName(NamedTuple):
+    # Nulo em registros que o próprio jogo não nomeia.
+    name: str | None
+    iconUrl: str | None
+    category: str | None = None
+
+
+class GameItem(BaseModel):
+    id: int
+    name: str | None = None
+    iconUrl: str | None = None
+    category: str | None = None
+    description: str | None = None
+    use_text: str | None = None
+    grade: int = 0
+    weight: float | None = None
+    classes: list[str] = []
+    max_durability: int | None = None
+    max_enhance: int | None = None
+    base_stats: Json[BaseStats] | BaseStats | None = None
+    effects: Json[Effects] | Effects | None = None
+    has_byproducts: bool = False
+    # Data do patch de onde os dados saíram.
+    patch: date
+
+
+class GameInput(BaseModel):
+    id: int
+    # Nulo quando o jogo não informa a quantidade.
+    count: int | None = None
+    # Aprimoramento exigido.
+    level: int | None = None
+
+
+class GameRecipe(BaseModel):
+    # Posição na importação. Muda a cada uma: só serve para distinguir as receitas entre si.
+    id: int
+    output_id: int
+    type: str
+    station: str | None = None
+    byproduct_of: int | None = None
+    inputs: Json[list[GameInput]] | list[GameInput]
+
+
+class GameRecipes(NamedTuple):
+    recipes: list[GameRecipe]
+    # Todos os itens citados.
+    names: dict[int, GameName]
+
+
+class GameSources(BaseModel):
+    """Onde conseguir o item, na ordem do jogo."""
+
+    gathering: list[str] = []
+    nodes: list[str] = []
+    vendors: list[str] = []
+
+
+class Game:
+    """Toda leitura falha com `GameDataUnavailable` sem banco ou sem importação."""
+
+    def __init__(self, store: Store, icons: Path | None = None) -> None:
+        self._store = store
+        self.icons = icons
+        self._names: dict[int, GameName] = {}
+        self._names_from: object = None
+
+    async def names(self) -> dict[int, GameName]:
+        """Nomes de todos os itens. O mesmo objeto, enquanto a importação for a mesma."""
+
+        async def query(connection: asyncpg.Connection) -> dict[int, GameName]:
+            imported_at = await connection.fetchval("SELECT imported_at FROM game_import")
+            if imported_at != self._names_from:
+                rows = await connection.fetch(
+                    "SELECT id, name, icon, category, market_category FROM game_items "
+                    "WHERE name IS NOT NULL"
+                )
+                self._names = {row["id"]: self._name(row) for row in rows}
+                self._names_from = imported_at
+            return self._names
+
+        return await self._read(query, NAMES_TIMEOUT_SECONDS)
+
+    async def items(self, item_ids: list[int]) -> dict[int, GameItem]:
+        async def query(connection: asyncpg.Connection) -> list[asyncpg.Record]:
+            return await connection.fetch(
+                "SELECT i.*, g.patch, EXISTS (SELECT FROM game_recipes WHERE byproduct_of = i.id) "
+                "AS has_byproducts FROM game_items i, game_import g WHERE i.id = ANY($1::int[])",
+                item_ids,
+            )
+
+        return {
+            row["id"]: GameItem.model_validate({**row, **self._name(row)._asdict()})
+            for row in await self._read(query)
+        }
+
+    async def recipes(self, item_id: int) -> GameRecipes | None:
+        """Receitas que produzem o item. None se o jogo não tem o item."""
+        return await self._recipes(
+            "SELECT * FROM game_recipes WHERE output_id = $1 ORDER BY id", item_id
+        )
+
+    async def byproducts(self, item_id: int) -> GameRecipes | None:
+        """Receitas em que outro item sai como subproduto deste."""
+        return await self._recipes(
+            "SELECT * FROM game_recipes WHERE byproduct_of = $1 ORDER BY id", item_id
+        )
+
+    async def sources(self, item_id: int) -> GameSources | None:
+        async def query(connection: asyncpg.Connection) -> GameSources | None:
+            row = await connection.fetchrow(
+                "SELECT gathered_from, vendor_ids, node_ids FROM game_items WHERE id = $1", item_id
+            )
+            if not row:
+                return None
+            nodes = await connection.fetch(
+                "SELECT place FROM unnest($1::int[]) WITH ORDINALITY AS cited(id, position) "
+                "JOIN game_nodes USING (id) ORDER BY position",
+                row["node_ids"],
+            )
+            vendors = await connection.fetch(
+                "SELECT name, places FROM unnest($1::int[]) WITH ORDINALITY AS cited(id, position) "
+                "JOIN game_npcs USING (id) WHERE name IS NOT NULL ORDER BY position",
+                row["vendor_ids"],
+            )
+            return GameSources(
+                gathering=_distinct(row["gathered_from"]),
+                # Um lugar pode ter mais de um ponto de produção.
+                nodes=_distinct(node["place"] for node in nodes),
+                vendors=_distinct(_vendor(npc["name"], npc["places"]) for npc in vendors),
+            )
+
+        return await self._read(query)
+
+    async def icon(self, item_id: int) -> str | None:
+        """Caminho da imagem dentro da pasta `icons`."""
+
+        async def query(connection: asyncpg.Connection) -> str | None:
+            return await connection.fetchval("SELECT icon FROM game_items WHERE id = $1", item_id)
+
+        return await self._read(query)
+
+    async def _recipes(self, sql: str, item_id: int) -> GameRecipes | None:
+        async def query(connection: asyncpg.Connection) -> GameRecipes | None:
+            if not await connection.fetchval("SELECT true FROM game_items WHERE id = $1", item_id):
+                return None
+            recipes = [GameRecipe.model_validate(dict(r)) for r in await connection.fetch(sql, item_id)]
+            cited = {i.id for recipe in recipes for i in recipe.inputs}
+            cited |= {recipe.output_id for recipe in recipes}
+            cited |= {recipe.byproduct_of for recipe in recipes if recipe.byproduct_of}
+            rows = await connection.fetch(
+                "SELECT id, name, icon, category, market_category FROM game_items "
+                "WHERE id = ANY($1::int[])",
+                list(cited),
+            )
+            return GameRecipes(recipes, {row["id"]: self._name(row) for row in rows})
+
+        return await self._read(query)
+
+    async def _read[T](
+        self,
+        query: Callable[[asyncpg.Connection], Awaitable[T]],
+        timeout: float = TIMEOUT_SECONDS,
+    ) -> T:
+        async def checked(pool: asyncpg.Pool) -> T:
+            async with pool.acquire() as connection:
+                if not await connection.fetchval("SELECT true FROM game_import"):
+                    raise LookupError
+                return await query(connection)
+
+        try:
+            return await self._store.run(checked, timeout)
+        except (OSError, LookupError, ValueError, TimeoutError, asyncpg.PostgresError,
+                asyncpg.InterfaceError) as exc:
+            # O texto do erro pode trazer partes da URL: só o tipo segue para o log.
+            raise GameDataUnavailable from RuntimeError(type(exc).__name__)
+
+    def _name(self, row: asyncpg.Record) -> GameName:
+        category = row["market_category"]
+        return GameName(
+            name=row["name"],
+            iconUrl=f"/items/{row['id']}/icon" if row["icon"] and self.icons else None,
+            category=_CATEGORIES.get(category, category) or _EQUIPMENT.get(row["category"]),
+        )
+
+
+def _distinct(names) -> list[str]:
+    return list(dict.fromkeys(names))
+
+
+def _vendor(name: str, places: list[str]) -> str:
+    """Quem fica em um lugar só vem com ele."""
+    return f"{name} · {places[0]}" if len(places) == 1 else name

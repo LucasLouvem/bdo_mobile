@@ -150,9 +150,9 @@ class Listing:
         self._views: dict[tuple[str, str | None], list[SearchItem]] = {}
         self._built_from: tuple[_Listing, _Listing] | None = None
 
-    async def names(self, client: httpx.AsyncClient, lang: str) -> dict[int, str]:
-        items = await (self._pt if lang == "pt" else self._en).get(client)
-        return {item_id: item.name for item_id, item in items.items()}
+    async def items(self, client: httpx.AsyncClient, lang: str) -> _Listing:
+        """A lista em um idioma. O mesmo objeto, enquanto ela não se atualiza."""
+        return await (self._pt if lang == "pt" else self._en).get(client)
 
     async def browse(
         self, client: httpx.AsyncClient, category: str, sub: str | None, offset: int

@@ -1,7 +1,6 @@
 """Guia BDO API. A Vercel carrega `app` deste arquivo."""
 
 import logging
-import re
 from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Annotated, Any, Literal
@@ -12,26 +11,26 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 from starlette.middleware.base import RequestResponseEndpoint
 
 from arsha import TIMEOUT_SECONDS, MarketItem
 from catalog import Catalog
-from config import allowed_origins, cache_sources, database_url
+from config import allowed_origins, cache_sources, database_url, icons_folder
 from errors import (
     HTTP_ERRORS,
     INVALID_PARAMETERS,
-    MAX_ICONS,
     MAX_ITEM_ID,
     MAX_QUERY_LENGTH,
     ApiError,
     ErrorResponse,
+    IconNotFound,
     InternalError,
-    InvalidItemId,
     InvalidRequest,
-    TooManyItems,
 )
+from game import Game
 from items import ItemDetails, ItemInfo, ItemVersions
 from listing import ALL, CATEGORIES, Category, Listing, Page
 from names import SearchItem
@@ -39,7 +38,6 @@ from prices import Prices
 from recipes import ItemRef, Recipe, Recipes
 from sources import Method, SourceGroup, SourcePlaces, Sources
 from store import Store
-from wiki import Wiki
 
 logger = logging.getLogger("bdo_api")
 
@@ -57,27 +55,17 @@ def open_http_client() -> AbstractAsyncContextManager[httpx.AsyncClient]:
 
 store = Store(database_url(), cache_sources())
 listing = Listing(store)
-catalog = Catalog(listing, open_http_client, store)
-wiki = Wiki(store)
-item_details = ItemDetails(catalog, wiki)
-item_recipes = Recipes(catalog, wiki)
-item_sources = Sources(catalog, wiki)
+game = Game(store, icons_folder())
+catalog = Catalog(listing, game, open_http_client)
+item_details = ItemDetails(catalog, game)
+item_recipes = Recipes(catalog, game)
+item_sources = Sources(game)
 prices = Prices(store)
 
 # Presente na busca quando podem faltar itens, porque uma fonte falhou ou demora.
 INCOMPLETE_HEADER = "X-Search-Incomplete"
-
-
-def parse_ids(
-    ids: Annotated[str, Query(description=f"Até {MAX_ICONS} IDs, separados por vírgula.")],
-) -> list[int]:
-    parts = ids.split(",")
-    if len(parts) > MAX_ICONS:
-        raise TooManyItems
-    valid = all(re.fullmatch(r"[1-9]\d{0,9}", part, re.ASCII) for part in parts)
-    if not valid or max(map(int, parts)) > MAX_ITEM_ID:
-        raise InvalidItemId
-    return [int(part) for part in parts]
+# As imagens só mudam com uma nova extração do jogo.
+ICON_CACHE = "public, max-age=86400"
 
 
 ItemId = Annotated[int, Path(ge=1, le=MAX_ITEM_ID)]
@@ -167,11 +155,10 @@ async def health() -> Health:
 @app.get("/search", responses=error_models(422, 502, 503, 504))
 async def search(
     q: Annotated[str, Query(max_length=MAX_QUERY_LENGTH, pattern=r"\S")],
-    client: Annotated[httpx.AsyncClient, Depends(get_http_client)],
     response: Response,
 ) -> list[SearchItem]:
     """Busca itens do jogo pelo nome em português ou inglês."""
-    items, incomplete = await catalog.search(client, q)
+    items, incomplete = await catalog.search(q)
     if incomplete:
         response.headers[INCOMPLETE_HEADER] = "true"
     return items
@@ -194,71 +181,66 @@ async def browse(
     return await listing.browse(client, category, sub, offset)
 
 
-@app.get("/icons", responses=error_models(422))
-async def icons(
-    ids: Annotated[list[int], Depends(parse_ids)],
-    client: Annotated[httpx.AsyncClient, Depends(get_http_client)],
-) -> dict[int, str]:
-    """Imagens de itens fora do mercado. Traz só as encontradas; nunca falha pela fonte."""
-    return await item_details.icons(client, ids)
-
-
 @app.get("/items/{id}", responses=error_models(404, 422, 502, 503, 504))
-async def item(
-    id: ItemId,
-    client: Annotated[httpx.AsyncClient, Depends(get_http_client)],
-) -> ItemInfo:
+async def item(id: ItemId) -> ItemInfo:
     """Ficha do item, negociável ou não. Não traz preços."""
-    return await item_details.get(client, id)
+    return await item_details.get(id)
 
 
-@app.get("/items/{id}/recipes", responses=error_models(404, 422, 502, 503, 504))
-async def recipes(
-    id: ItemId,
-    client: Annotated[httpx.AsyncClient, Depends(get_http_client)],
-) -> list[Recipe]:
-    """Formas de fabricar o item. Lista vazia só quando a fonte confirma que não há."""
-    return await item_recipes.get(client, id)
+@app.get(
+    "/items/{id}/icon",
+    response_class=Response,
+    responses={200: {"content": {"image/webp": {}}}, **error_models(404, 422, 503)},
+)
+async def icon(id: ItemId, request: Request) -> Response:
+    """Imagem do item, tirada dos arquivos do jogo."""
+    path = await game.icon(id) if game.icons else None
+    if not path:
+        raise IconNotFound
+    try:
+        # Recusa o que sair da pasta e responde 304 a quem já tem a imagem.
+        response = await StaticFiles(directory=game.icons).get_response(path, request.scope)
+    except HTTPException as exc:
+        raise IconNotFound from exc
+    response.headers["Cache-Control"] = ICON_CACHE
+    return response
 
 
-@app.get("/items/{id}/byproducts", responses=error_models(404, 422, 502, 503, 504))
-async def byproducts(
-    id: ItemId,
-    client: Annotated[httpx.AsyncClient, Depends(get_http_client)],
-) -> list[ItemRef]:
+@app.get("/items/{id}/recipes", responses=error_models(404, 422, 503))
+async def recipes(id: ItemId) -> list[Recipe]:
+    """Formas de fabricar o item. Lista vazia só quando o jogo não tem nenhuma."""
+    return await item_recipes.get(id)
+
+
+@app.get("/items/{id}/byproducts", responses=error_models(404, 422, 503))
+async def byproducts(id: ItemId) -> list[ItemRef]:
     """Itens que podem sair como subproduto ao fabricar este."""
-    return await item_recipes.byproducts(client, id)
+    return await item_recipes.byproducts(id)
 
 
 @app.get("/items/{id}/versions", responses=error_models(404, 422, 502, 503, 504))
 async def versions(
     id: ItemId,
-    client: Annotated[httpx.AsyncClient, Depends(get_http_client)],
     offset: Annotated[int, Query(ge=0, le=MAX_ITEM_ID)] = 0,
 ) -> ItemVersions:
     """Outros registros do jogo com os mesmos nomes, em páginas."""
-    return await item_details.versions(client, id, offset)
+    return await item_details.versions(id, offset)
 
 
-@app.get("/items/{id}/sources", responses=error_models(404, 422, 502, 503, 504))
-async def sources(
-    id: ItemId,
-    client: Annotated[httpx.AsyncClient, Depends(get_http_client)],
-) -> list[SourceGroup]:
-    """Onde conseguir o item sem fabricar, com os primeiros lugares de cada forma."""
-    return await item_sources.get(client, id)
+@app.get("/items/{id}/sources", responses=error_models(404, 422, 503))
+async def sources(id: ItemId) -> list[SourceGroup]:
+    """Onde conseguir o item sem fabricar, com o começo de cada forma."""
+    return await item_sources.get(id)
 
 
-@app.get("/items/{id}/sources/{method}", responses=error_models(404, 422, 502, 503, 504))
+@app.get("/items/{id}/sources/{method}", responses=error_models(404, 422, 503))
 async def source_places(
     id: ItemId,
     method: Method,
-    client: Annotated[httpx.AsyncClient, Depends(get_http_client)],
-    origin: str | None = None,
     offset: Annotated[int, Query(ge=0, le=MAX_ITEM_ID)] = 0,
 ) -> SourcePlaces:
-    """Lugares de uma forma de conseguir o item, em páginas. A coleta exige a origem."""
-    return await item_sources.places(client, id, method, origin, offset)
+    """Tudo de uma forma de conseguir o item, em páginas."""
+    return await item_sources.places(id, method, offset)
 
 
 @app.get("/market/{id}", responses=error_models(404, 422, 502, 503, 504))

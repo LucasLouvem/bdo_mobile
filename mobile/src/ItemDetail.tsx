@@ -4,7 +4,7 @@ import { Text, View } from 'react-native';
 import { EnhancementCard, ItemFacts } from './Facts';
 import type { SearchItem } from './market';
 import { Failure, ItemImage, LinkButton, Loading, SectionTitle } from './parts';
-import { Icons, ItemRefRow, RecipeList, recipeRefs, useMissingIcons } from './Recipes';
+import { ItemRefRow, RecipeList } from './Recipes';
 import { useLayout } from './layout';
 import { isNotTraded, type Sheet } from './sheet';
 import { ItemSources } from './Sources';
@@ -41,12 +41,8 @@ export function ItemDetail({
   const recipeCount = allRecipes ? Infinity : RECIPES_SHOWN;
   const { sheetInColumns } = useLayout();
   const part = sheetInColumns ? styles.sheetColumn : styles.part;
-  const icons = useMissingIcons([
-    ...(recipes.status === 'success' ? recipes.value.slice(0, recipeCount).flatMap(recipeRefs) : []),
-    ...(byproducts?.status === 'success' ? byproducts.value : []),
-  ]);
   return (
-    <Icons value={icons}>
+    <>
       <LinkButton label="Voltar" onPress={onBack} />
 
       <View style={styles.itemHeader}>
@@ -77,7 +73,7 @@ export function ItemDetail({
           {sources.status === 'success' && sources.value.length > 0 && (
             <ItemSources itemId={item.id} groups={sources.value} />
           )}
-          {/* 404: a fonte não tem o item, então não há o que mostrar. */}
+          {/* 404: o jogo não tem o item, então não há o que mostrar. */}
           {sources.status === 'error' && sources.error.statusCode !== 404 && (
             <>
               <SectionTitle>Como conseguir</SectionTitle>
@@ -144,6 +140,6 @@ export function ItemDetail({
           {details && (details.versions ?? 1) > 1 && <Versions info={details} onOpen={onOpen} />}
         </View>
       </View>
-    </Icons>
+    </>
   );
 }

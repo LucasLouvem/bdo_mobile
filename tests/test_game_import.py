@@ -61,6 +61,7 @@ def sample():
         ]},
         "item_enhancements": [{"urn": "urn::enhancement:9", "levels": [
             {"level": 0, "apMin": 4, "apMax": 6, "ap": 5, "unknownTail": "x"}, {"level": 1, "ap": 9}]}],
+        "asset_redirects": {},
     }
 
 
@@ -176,6 +177,7 @@ class RefusalTests(CommandCase):
             "items.json.*vazio": lambda d: d.update(items=[]),
             "items.json": lambda d: d.update(items=b'[{"urn": "urn::item:1", "id"'),
             "world.json": lambda d: d.update(world=b"{"),
+            "asset_redirects.json": lambda d: d.update(asset_redirects=b"{"),
             "repetido": change("items", lambda rows: rows.append(item(1, "Outro"))),
             "urn": change("items", lambda rows: rows[0].update(urn="urn::item:5")),
             "grade": change("items", lambda rows: rows[0].pop("grade")),

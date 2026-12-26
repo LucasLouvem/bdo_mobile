@@ -2,9 +2,10 @@
 
 import os
 import re
+from pathlib import Path
 
 _ORIGIN = re.compile(r"https?://[a-z0-9.-]+(:\d{1,5})?")
-_CACHE_SOURCES = frozenset({"arsha", "velia", "wiki"})
+_CACHE_SOURCES = frozenset({"arsha"})
 
 
 def allowed_origins() -> list[str]:
@@ -26,8 +27,7 @@ def allowed_origins() -> list[str]:
 def cache_sources() -> frozenset[str]:
     """Fontes cujos dados podem ir para o banco, separadas por vírgula em CACHE_SOURCES.
 
-    Vazia por padrão: em produção, guardar dados da Velia Inn e do BDO Database depende
-    de autorização delas.
+    Vazia por padrão. Hoje só a Arsha é aceita.
     """
     raw = os.environ.get("CACHE_SOURCES", "")
     sources = frozenset(source.strip() for source in raw.split(",") if source.strip())
@@ -41,3 +41,10 @@ def cache_sources() -> frozenset[str]:
 
 def database_url() -> str | None:
     return os.environ.get("DATABASE_URL") or None
+
+
+def icons_folder() -> Path | None:
+    """Imagens do jogo, na pasta da extração. Sem ela, os itens ficam sem essas imagens."""
+    data = os.environ.get("GAME_DATA_DIR")
+    folder = Path(data, "icons") if data else None
+    return folder if folder and folder.is_dir() else None

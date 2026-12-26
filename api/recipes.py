@@ -2,37 +2,37 @@
 
 import asyncio
 from collections import Counter, defaultdict
-from collections.abc import AsyncIterator, Hashable
-from contextlib import asynccontextmanager
+from collections.abc import Hashable
 from typing import NamedTuple
 
-import httpx
 from pydantic import BaseModel
 
 from catalog import Catalog, Entry
-from errors import ItemNotFound, UpstreamInvalidResponse, UpstreamTimeout
-from wiki import WIKI_URL, ItemRecord, RecipeRecord, Wiki, item_id_from_urn, read_all
-
-# Folga para o app, que espera 25 s. O que já foi lido fica em cache para a próxima tentativa.
-DEADLINE_SECONDS = 20.0
+from errors import ItemNotFound
+from game import Game, GameInput, GameName, GameRecipe, GameRecipes
 
 
 class ItemRef(BaseModel):
-    # Nulo quando a fonte aponta para algo que não é um item, como um grupo.
-    id: int | None
+    id: int
+    # Nulo quando o próprio jogo não nomeia o item.
     name: str | None
+    # Só o mercado tem o nome em inglês.
     nameEn: str | None
     iconUrl: str | None
 
 
 class Ingredient(ItemRef):
-    quantity: int
+    # Nulo quando o jogo não informa a quantidade.
+    quantity: int | None
+    # Aprimoramento que o ingrediente precisa ter.
+    level: int | None = None
     # Itens que servem no lugar deste, na mesma quantidade.
     alternatives: list[ItemRef]
 
 
 class Recipe(BaseModel):
     # Receitas iguais, ou que só trocam um ingrediente, viram uma, com todos os IDs.
+    # Um ID só distingue as receitas entre si: muda quando os dados do jogo são reimportados.
     ids: list[str]
     type: str
     station: str | None
@@ -42,126 +42,98 @@ class Recipe(BaseModel):
 
 
 class Recipes:
-    def __init__(self, catalog: Catalog, wiki: Wiki) -> None:
+    def __init__(self, catalog: Catalog, game: Game) -> None:
         self._catalog = catalog
-        self._wiki = wiki
+        self._game = game
 
-    async def get(self, client: httpx.AsyncClient, item_id: int) -> list[Recipe]:
-        self._catalog.start_loading()
-        async with deadline():
-            item = await self._item(client, item_id)
-            records = await self._recipes(client, item.recipe_ids)
-            if any(item_id_from_urn(record.data.output) != item_id for record in records):
-                raise UpstreamInvalidResponse
-        entries = await self._catalog.known(client) if records else {}
-        return [_to_recipe(method, entries) for method in _methods(records)]
+    async def get(self, item_id: int) -> list[Recipe]:
+        found, entries = await asyncio.gather(self._game.recipes(item_id), self._catalog.known())
+        refs = _Refs(found, entries)
+        return [_to_recipe(method, refs) for method in _methods(refs.recipes)]
 
-    async def byproducts(self, client: httpx.AsyncClient, item_id: int) -> list[ItemRef]:
-        """Itens que podem sair ao fabricar este. A fonte não informa chance nem quantidade."""
-        self._catalog.start_loading()
-        async with deadline():
-            item = await self._item(client, item_id)
-            records = await self._recipes(client, item.byproduct_recipe_ids)
-            if any(item_id_from_urn(r.data.byproductOf or "") != item_id for r in records):
-                raise UpstreamInvalidResponse
-        entries = await self._catalog.known(client) if records else {}
-        items: dict[str, ItemRef] = {}
-        for record in records:
-            output = _to_ref(record, "output", record.data.output, entries)
-            if not output.iconUrl and record.image:
-                output.iconUrl = f"{WIKI_URL}{record.image}"
-            items.setdefault(record.data.output, output)
-        return list(items.values())
+    async def byproducts(self, item_id: int) -> list[ItemRef]:
+        """Itens que podem sair ao fabricar este. O jogo não informa chance nem quantidade."""
+        found, entries = await asyncio.gather(
+            self._game.byproducts(item_id), self._catalog.known()
+        )
+        refs = _Refs(found, entries)
+        return [refs.get(i) for i in dict.fromkeys(recipe.output_id for recipe in refs.recipes)]
 
-    async def _item(self, client: httpx.AsyncClient, item_id: int) -> ItemRecord:
-        item = await self._wiki.item(client, item_id)
-        if not item:
+
+class _Refs:
+    """Os itens citados, com o que o mercado acrescenta."""
+
+    def __init__(self, found: GameRecipes | None, entries: dict[int, Entry]) -> None:
+        if not found:
             raise ItemNotFound
-        return item
+        self.recipes, self._names = found
+        self._entries = entries
 
-    async def _recipes(
-        self, client: httpx.AsyncClient, recipe_ids: list[str]
-    ) -> list[RecipeRecord]:
-        reads = await read_all(self._wiki.recipe(client, recipe_id) for recipe_id in recipe_ids)
-        records = [record for record in reads if record]
-        # Uma receita listada e ausente não pode sumir em silêncio.
-        if len(records) != len(recipe_ids):
-            raise UpstreamInvalidResponse
-        return records
-
-
-@asynccontextmanager
-async def deadline() -> AsyncIterator[None]:
-    try:
-        async with asyncio.timeout(DEADLINE_SECONDS):
-            yield
-    except TimeoutError as exc:
-        raise UpstreamTimeout from exc
-
-
-def _to_ref(record: RecipeRecord, role: str, urn: str, entries: dict[int, Entry]) -> ItemRef:
-    item_id = item_id_from_urn(urn)
-    known = entries.get(item_id) if item_id else None
-    name_en = record.related_name(role, urn) or (known.item.nameEn if known else None)
-    return ItemRef(
-        id=item_id,
-        name=known.item.name if known else name_en,
-        nameEn=name_en,
-        iconUrl=known.item.iconUrl if known else None,
-    )
+    def get(self, item_id: int) -> ItemRef:
+        game = self._names.get(item_id) or GameName(None, None)
+        entry = self._entries.get(item_id)
+        return ItemRef(
+            id=item_id,
+            name=entry.item.name if entry else game.name,
+            nameEn=entry.name_en if entry else None,
+            iconUrl=(entry and entry.item.iconUrl) or game.iconUrl,
+        )
 
 
 class _Method(NamedTuple):
-    records: list[RecipeRecord]
-    # O ingrediente que muda e uma receita para cada opção dele, contando a primeira.
-    options: dict[tuple[str, int], RecipeRecord]
+    records: list[GameRecipe]
+    # As opções do ingrediente que muda, contando a da primeira receita.
+    options: list[GameInput]
 
 
-def _to_recipe(method: _Method, entries: dict[int, Entry]) -> Recipe:
+def _to_recipe(method: _Method, refs: _Refs) -> Recipe:
     record = method.records[0]
     varying, *others = method.options or [None]
-    alternatives = [
-        _to_ref(method.options[option], "ingredient", option[0], entries)
-        for option in others
-        if option
-    ]
-    principal = record.data.byproductOf
     return Recipe(
-        ids=[same.id for same in method.records],
-        type=record.data.type,
-        station=record.data.station,
+        ids=[str(same.id) for same in method.records],
+        type=record.type,
+        station=record.station,
         ingredients=[
             Ingredient(
-                **_to_ref(record, "ingredient", entry.item, entries).model_dump(),
+                **refs.get(entry.id).model_dump(),
                 quantity=entry.count,
-                alternatives=alternatives if (entry.item, entry.count) == varying else [],
+                level=entry.level,
+                alternatives=[refs.get(o.id) for o in others if o] if entry == varying else [],
             )
-            for entry in record.data.inputs
+            for entry in record.inputs
         ],
-        byproductOf=_to_ref(record, "byproductOf", principal, entries) if principal else None,
+        byproductOf=refs.get(record.byproduct_of) if record.byproduct_of else None,
     )
 
 
-def _signature(record: RecipeRecord, inputs: list[tuple[str, int]]) -> Hashable:
-    data = record.data
-    return (data.type, data.station, data.byproductOf, tuple(inputs))
+type _Input = tuple[int, int, int]
 
 
-def _methods(records: list[RecipeRecord]) -> list[_Method]:
+def _signature(record: GameRecipe, inputs: list[_Input]) -> Hashable:
+    return (record.type, record.station, record.byproduct_of, tuple(inputs))
+
+
+def _inputs(record: GameRecipe) -> list[_Input]:
+    # Zero no lugar do que falta, que o jogo nunca usa, para poder ordenar.
+    return sorted((entry.id, entry.count or 0, entry.level or 0) for entry in record.inputs)
+
+
+def _methods(records: list[GameRecipe]) -> list[_Method]:
     """Junta receitas iguais e as que trocam um só ingrediente, sem depender da ordem deles."""
-    equal: dict[Hashable, list[RecipeRecord]] = defaultdict(list)
+    equal: dict[Hashable, list[GameRecipe]] = defaultdict(list)
     for record in records:
         equal[_signature(record, _inputs(record))].append(record)
     recipes = list(equal.values())
 
     # Tirado um ingrediente, sobra o que a receita teria em comum com as outras opções.
-    varying: dict[Hashable, dict[int, tuple[str, int]]] = defaultdict(dict)
+    varying: dict[Hashable, dict[int, _Input]] = defaultdict(dict)
     for index, [record, *_] in enumerate(recipes):
         inputs = _inputs(record)
         for position, option in enumerate(inputs):
             rest = inputs[:position] + inputs[position + 1 :]
             if rest:
-                varying[option[1], _signature(record, rest)][index] = option
+                # As opções têm a mesma quantidade e o mesmo aprimoramento.
+                varying[option[1:], _signature(record, rest)][index] = option
 
     groups = [group for group in varying.values() if len(group) > 1]
     # Quem varia em mais de uma posição não entra: o cartão sugeriria combinações inexistentes.
@@ -174,12 +146,12 @@ def _methods(records: list[RecipeRecord]) -> list[_Method]:
     for index, same in enumerate(recipes):
         group = joined.get(index)
         if not group:
-            methods.append(_Method(same, {}))
+            methods.append(_Method(same, []))
         elif index == min(group):
             members = [record for i in group for record in recipes[i]]
-            methods.append(_Method(members, {option: recipes[i][0] for i, option in group.items()}))
+            options = [
+                GameInput(id=item_id, count=count or None, level=level or None)
+                for item_id, count, level in group.values()
+            ]
+            methods.append(_Method(members, options))
     return methods
-
-
-def _inputs(record: RecipeRecord) -> list[tuple[str, int]]:
-    return sorted((entry.item, entry.count) for entry in record.data.inputs)

@@ -44,7 +44,10 @@ export type ItemInfo = SearchItem & {
   description: string | null;
   stats: Record<string, string>;
   classes: string[];
-  sourceUrl: string | null;
+  /** O que o texto da descrição não diz. */
+  effects?: string[];
+  /** De onde vieram os dados, em texto pronto. */
+  source?: string;
   /** Só então vale consultar os subprodutos. */
   hasByproducts?: boolean;
 };
@@ -62,15 +65,17 @@ export type VersionsPage = { total: number; versions: ItemVersion[] };
 
 /** Item citado por uma receita. */
 export type ItemRef = {
-  /** Nulo quando a fonte aponta para algo que não é um item. */
-  id: number | null;
+  id: number;
   name: string | null;
   nameEn: string | null;
   iconUrl: string | null;
 };
 
 export type Ingredient = ItemRef & {
-  quantity: number;
+  /** Nulo quando o jogo não informa. */
+  quantity: number | null;
+  /** Aprimoramento exigido. */
+  level?: number | null;
   /** Itens que servem no lugar deste, na mesma quantidade. */
   alternatives?: ItemRef[];
 };
@@ -84,12 +89,10 @@ export type Recipe = {
   byproductOf?: ItemRef | null;
 };
 
-export type SourceMethod = 'fishing' | 'gathering' | 'hunting' | 'nodes' | 'vendors';
-
-/** Uma forma de conseguir o item. Na coleta, há um grupo para cada origem. */
+/** Uma forma de conseguir o item. */
 export type SourceGroup = {
-  method: SourceMethod;
-  origin: { name: string; nameEn: string } | null;
+  /** A tela ignora as que não conhece. */
+  method: string;
   total: number;
   /** Só os primeiros. */
   places: string[];
@@ -98,13 +101,8 @@ export type SourceGroup = {
 export type SourcePlaces = {
   total: number;
   places: string[];
-  /** Pontos desta página cujo lugar a fonte não informa. */
-  unnamed: number;
   nextOffset: number | null;
 };
-
-/** Limite do GET /icons. */
-export const MAX_ICONS = 20;
 
 /** Limite do GET /search. */
 export const MAX_QUERY_LENGTH = 100;
@@ -166,20 +164,14 @@ export function fetchSources(id: number): Promise<SourceGroup[]> {
 
 export function fetchSourcePlaces(
   id: number,
-  { method, origin }: SourceGroup,
+  method: string,
   offset: number,
 ): Promise<SourcePlaces> {
-  const filter = origin ? `origin=${encodeURIComponent(origin.nameEn)}&` : '';
   return request(
-    `/items/${id}/sources/${method}?${filter}offset=${offset}`,
+    `/items/${id}/sources/${method}?offset=${offset}`,
     INFO_TIMEOUT_MS,
     isSourcePlaces,
   );
-}
-
-/** Imagens que a receita não trouxe, por ID. Vêm só as encontradas. */
-export function fetchIcons(ids: number[]): Promise<Record<number, string>> {
-  return request(`/icons?ids=${ids.join(',')}`, INFO_TIMEOUT_MS, isIconMap);
 }
 
 export function fetchVersions(id: number, offset: number): Promise<VersionsPage> {
@@ -190,14 +182,25 @@ export function fetchMarketItem(id: number): Promise<MarketItem> {
   return request(`/market/${id}`, DETAIL_TIMEOUT_MS, isMarketItem);
 }
 
+/** Nulo se a variável faltar ou for inválida. */
+function apiBaseUrl(): string | null {
+  const url = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '');
+  return url && API_URL_PATTERN.test(url) ? url : null;
+}
+
+/** As imagens do jogo vêm da nossa API, só com o caminho; as do mercado, com o endereço todo. */
+export function imageAddress(iconUrl: string): string {
+  return iconUrl.startsWith('/') ? `${apiBaseUrl()}${iconUrl}` : iconUrl;
+}
+
 async function request<T>(
   path: string,
   timeoutMs: number,
   isValid: (body: unknown) => body is T,
   onHeaders?: (headers: Headers) => void,
 ): Promise<T> {
-  const baseUrl = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '');
-  if (!baseUrl || !API_URL_PATTERN.test(baseUrl)) throw apiUrlError();
+  const baseUrl = apiBaseUrl();
+  if (!baseUrl) throw apiUrlError();
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -260,7 +263,7 @@ function isSearchItem(value: unknown): value is SearchItem {
     typeof value.id === 'number' &&
     typeof value.name === 'string' &&
     typeof value.nameEn === 'string' &&
-    isHttpsOrNull(value.iconUrl ?? null) &&
+    isImageOrNull(value.iconUrl ?? null) &&
     (value.versions === undefined || typeof value.versions === 'number')
   );
 }
@@ -294,12 +297,8 @@ function isTextOrNull(value: unknown): value is string | null {
   return value === null || typeof value === 'string';
 }
 
-function isHttpsOrNull(value: unknown): value is string | null {
-  return value === null || (typeof value === 'string' && value.startsWith('https://'));
-}
-
-function isIconMap(value: unknown): value is Record<number, string> {
-  return isRecord(value) && Object.values(value).every((url) => url !== null && isHttpsOrNull(url));
+function isImageOrNull(value: unknown): value is string | null {
+  return value === null || (typeof value === 'string' && /^(https:\/)?\/[^/]/.test(value));
 }
 
 function isItemInfo(value: unknown): value is ItemInfo {
@@ -307,7 +306,8 @@ function isItemInfo(value: unknown): value is ItemInfo {
     isRecord(value) &&
     isTextOrNull(value.category) &&
     isTextOrNull(value.description) &&
-    isHttpsOrNull(value.sourceUrl) &&
+    (value.effects === undefined || isTextList(value.effects)) &&
+    (value.source === undefined || typeof value.source === 'string') &&
     isRecord(value.stats) &&
     Object.values(value.stats).every((stat) => typeof stat === 'string') &&
     Array.isArray(value.classes) &&
@@ -331,10 +331,10 @@ function isVersionsPage(value: unknown): value is VersionsPage {
 function isItemRef(value: unknown): value is ItemRef {
   return (
     isRecord(value) &&
-    (value.id === null || typeof value.id === 'number') &&
+    typeof value.id === 'number' &&
     isTextOrNull(value.name) &&
     isTextOrNull(value.nameEn) &&
-    isHttpsOrNull(value.iconUrl)
+    isImageOrNull(value.iconUrl)
   );
 }
 
@@ -346,18 +346,12 @@ function isTextList(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((text) => typeof text === 'string');
 }
 
-const SOURCE_METHODS: unknown[] = ['fishing', 'gathering', 'hunting', 'nodes', 'vendors'];
-
 function isSourceGroup(value: unknown): value is SourceGroup {
   return (
     isRecord(value) &&
-    SOURCE_METHODS.includes(value.method) &&
+    typeof value.method === 'string' &&
     typeof value.total === 'number' &&
-    isTextList(value.places) &&
-    (value.origin === null ||
-      (isRecord(value.origin) &&
-        typeof value.origin.name === 'string' &&
-        typeof value.origin.nameEn === 'string'))
+    isTextList(value.places)
   );
 }
 
@@ -370,7 +364,6 @@ function isSourcePlaces(value: unknown): value is SourcePlaces {
     isRecord(value) &&
     typeof value.total === 'number' &&
     isTextList(value.places) &&
-    typeof value.unnamed === 'number' &&
     (value.nextOffset === null || typeof value.nextOffset === 'number')
   );
 }
@@ -378,7 +371,8 @@ function isSourcePlaces(value: unknown): value is SourcePlaces {
 function isIngredient(value: unknown): value is Ingredient {
   return (
     isRecord(value) &&
-    typeof value.quantity === 'number' &&
+    (value.quantity === null || typeof value.quantity === 'number') &&
+    (value.level == null || typeof value.level === 'number') &&
     (value.alternatives === undefined || isItemRefList(value.alternatives)) &&
     isItemRef(value)
   );

@@ -11,6 +11,9 @@ import { useSession } from './session';
 import { sheetFailure, useSheet } from './sheet';
 import { styles } from './styles';
 
+// Buscadores mostram pouco mais que isto.
+const DESCRIPTION_LENGTH = 200;
+
 export function ItemScreen() {
   const { item } = useLocalSearchParams<{ item: string }>();
   const id = itemIdOf(single(item));
@@ -27,8 +30,9 @@ function Item({ id }: { id: number }) {
     return <NotFound />;
   }
   const { name } = info.status === 'success' ? info.value : sheet.item;
-  const facts = info.status === 'success' ? info.value.description : null;
-  const about = name && `${name}: ficha, receita e preços no Mercado Central. ${facts ?? ''}`.trim();
+  const facts = (info.status === 'success' && info.value.description) || '';
+  const summary = `${name}: ficha, receita e preços no Mercado Central. ${facts}`.replace(/\s+/g, ' ');
+  const about = name && summary.slice(0, DESCRIPTION_LENGTH).trim();
   return (
     <>
       <PageHead title={name} description={about} />

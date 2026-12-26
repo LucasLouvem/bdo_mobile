@@ -238,6 +238,34 @@ def load[T: BaseModel](folder: Path, file: str, model: type[T]) -> Iterator[T]:
 
 # Conferência e montagem das tabelas
 
+# O caminho vem da extração e a API o abre: nada além de pastas e nomes simples.
+_ICON = re.compile(r"icons/((?:[\w-]+/)*[\w -]+\.webp)", re.ASCII)
+
+
+def _icons(folder: Path) -> dict[str, str]:
+    """A imagem de cada item, por urn, só quando o arquivo existe."""
+    path = folder / "asset_redirects.json"
+    try:
+        redirects = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise ImportFailed(f"não foi possível ler {path.name} ({type(exc).__name__}).") from exc
+    except ValueError as exc:
+        raise ImportFailed(f"{path.name} está corrompido.") from exc
+    if not isinstance(redirects, dict):
+        raise ImportFailed(f"{path.name} não é um objeto.")
+    root = folder / "icons"
+    files = {file.relative_to(root).as_posix() for file in root.rglob("*.webp")}
+    icons = {}
+    for urn, target in redirects.items():
+        if not urn.startswith("urn::item:"):
+            continue
+        match = _ICON.fullmatch(target) if isinstance(target, str) else None
+        if not match:
+            raise ImportFailed(f"{path.name}: caminho inválido em {urn}.")
+        if match[1] in files:
+            icons[urn] = match[1]
+    return icons
+
 
 def id_of(urn: str, kind: str, known: Iterable[int], owner: str) -> int:
     match = re.fullmatch(rf"urn::{kind}:([1-9]\d{{0,9}})", urn, re.ASCII)
@@ -266,12 +294,14 @@ def build(recipes_dir: Path, game_dir: Path) -> Tables:
     recipes = _recipes(recipes_dir, items)
     nodes, producers = _nodes(game_dir, items)
     stats = _base_stats(game_dir, items)
+    icons = _icons(game_dir)
     return {
         "game_items": (
             [
                 "id", "name", "description", "use_text", "grade", "category", "market_category",
                 "market_subcategory", "marketable", "weight", "classes", "max_durability",
                 "max_enhance", "base_stats", "effects", "gathered_from", "vendor_ids", "node_ids",
+                "icon",
             ],
             [
                 (
@@ -285,6 +315,7 @@ def build(recipes_dir: Path, game_dir: Path) -> Tables:
                         for urn in (item.vendors and item.vendors.urns) or []
                     ],
                     producers.get(item.id, []),
+                    icons.get(item.urn),
                 )
                 for item in items.values()
             ],
@@ -463,11 +494,13 @@ def run() -> str:
     recipes_dir, game_dir = folder_from("GAME_RECIPES_DIR"), folder_from("GAME_DATA_DIR")
     patch = patch_of(recipes_dir)
     tables = build(recipes_dir, game_dir)
+    columns, items = tables["game_items"]
+    icons = sum(row[columns.index("icon")] is not None for row in items)
     asyncio.run(replace(url, patch, tables))
     counts = [len(rows) for _, rows in tables.values()]
     return (
-        f"Importados {counts[0]} itens, {counts[1]} receitas, {counts[2]} NPCs e {counts[3]} nodes "
-        f"de produção ({REGION}, patch de {patch})."
+        f"Importados {counts[0]} itens ({icons} com imagem), {counts[1]} receitas, "
+        f"{counts[2]} NPCs e {counts[3]} nodes de produção ({REGION}, patch de {patch})."
     )
 
 
@@ -478,8 +511,8 @@ def main() -> None:
         sys.exit(f"Erro: {exc} Nada foi alterado.")
     except asyncpg.InvalidAuthorizationSpecificationError:
         sys.exit("Erro: usuário ou senha recusados pelo banco.")
-    except asyncpg.UndefinedTableError:
-        sys.exit("Erro: faltam as tabelas. Rode npm run db:migrate antes.")
+    except (asyncpg.UndefinedTableError, asyncpg.UndefinedColumnError):
+        sys.exit("Erro: faltam tabelas. Rode npm run db:migrate antes.")
     except asyncpg.PostgresError as exc:
         sys.exit(f"Erro no banco: {exc}")
     except (OSError, TimeoutError, ValueError, asyncpg.InterfaceError) as exc:

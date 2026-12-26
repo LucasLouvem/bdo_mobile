@@ -1,4 +1,7 @@
-"""Cache no PostgreSQL. Só acelera: sem ele, ou com ele fora, a API usa as fontes."""
+"""Banco PostgreSQL: a conexão e o cache da Arsha.
+
+O cache só acelera: sem ele, ou com ele fora, a API consulta a Arsha.
+"""
 
 import asyncio
 import logging
@@ -13,7 +16,7 @@ logger = logging.getLogger("bdo_api")
 
 # Vale para a operação inteira, com a espera por uma conexão.
 TIMEOUT_SECONDS = 1.0
-# Depois de uma falha, as consultas seguintes não esperam pelo banco.
+# Depois de uma falha, as consultas seguintes ao cache não esperam pelo banco.
 RETRY_SECONDS = 30.0
 RETENTION = timedelta(days=30)
 CLEANUP_BATCH = 100
@@ -91,23 +94,22 @@ class Store:
 
         await self._run(source, query)
 
-    async def touch(self, source: str, resource: str) -> None:
-        """Registra uma abertura atendida pela memória."""
-
-        async def query(pool: asyncpg.Pool) -> None:
-            await pool.execute(
-                "UPDATE source_cache SET last_opened_at = $3 WHERE source = $1 AND resource = $2",
-                source,
-                resource,
-                _moment(),
-            )
-
-        await self._run(source, query)
-
     def close(self) -> None:
         if self._pool:
             self._pool.terminate()
             self._pool = None
+
+    async def run[T](
+        self, query: Callable[[asyncpg.Pool], Awaitable[T]], timeout: float | None = None
+    ) -> T:
+        """Consulta com limite de tempo total. As falhas ficam com quem chamou."""
+        if not self._url:
+            raise LookupError
+        async with asyncio.timeout(timeout or TIMEOUT_SECONDS):
+            if not self._pool:
+                # Sem conexão mínima, criar o pool não acessa o banco.
+                self._pool = asyncpg.create_pool(self._url, min_size=0, max_size=MAX_CONNECTIONS)
+            return await query(await self._pool)
 
     async def _run[T](
         self, source: str, query: Callable[[asyncpg.Pool], Awaitable[T]]
@@ -115,17 +117,13 @@ class Store:
         if source not in self._sources or monotonic() < self._retry_at:
             return None
         try:
-            async with asyncio.timeout(TIMEOUT_SECONDS):
-                if not self._pool:
-                    # Sem conexão mínima, criar o pool não acessa o banco.
-                    self._pool = asyncpg.create_pool(self._url, min_size=0, max_size=MAX_CONNECTIONS)
-                return await query(await self._pool)
+            return await self.run(query)
         except Exception as exc:  # noqa: BLE001 - nenhuma falha do cache derruba a consulta
             if monotonic() >= self._retry_at:
                 self._retry_at = monotonic() + RETRY_SECONDS
                 # O texto do erro pode trazer partes da URL.
                 logger.warning(
-                    "Cache no banco indisponível (%s). Usando as fontes.", type(exc).__name__
+                    "Cache no banco indisponível (%s). Usando a Arsha.", type(exc).__name__
                 )
             return None
 

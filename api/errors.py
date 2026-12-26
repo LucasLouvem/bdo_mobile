@@ -6,7 +6,6 @@ from pydantic import BaseModel
 
 MAX_ITEM_ID = 2_147_483_647
 MAX_QUERY_LENGTH = 100
-MAX_ICONS = 20
 
 
 class ErrorResponse(BaseModel):
@@ -70,6 +69,15 @@ class UpstreamRateLimited(ApiError):
     status_code = 503
 
 
+class GameDataUnavailable(ApiError):
+    """O banco não respondeu ou ainda não tem a importação."""
+
+    type = "GAME_DATA_UNAVAILABLE"
+    message = "Os dados do jogo não estão disponíveis no momento."
+    action = "Consulte os preços ou volte mais tarde."
+    status_code = 503
+
+
 class ItemNotFound(ApiError):
     type = "ITEM_NOT_FOUND"
     message = "Este item não foi encontrado."
@@ -84,18 +92,16 @@ class ItemNotTraded(ItemNotFound):
     action = "Veja os outros dados na ficha do item."
 
 
+class IconNotFound(ItemNotFound):
+    message = "Este item não tem imagem."
+    action = "Veja os outros dados na ficha do item."
+
+
 class InvalidItemId(ApiError):
     type = "INVALID_ITEM_ID"
     message = f"O ID deve ser um inteiro entre 1 e {MAX_ITEM_ID}."
     action = "Corrija o ID e consulte de novo."
     status_code = 422
-
-
-class TooManyItems(InvalidItemId):
-    """Mesmo tipo: os IDs podem ser válidos, mas passam do limite por consulta."""
-
-    message = f"A consulta aceita até {MAX_ICONS} itens por vez."
-    action = "Divida a lista e consulte de novo."
 
 
 class InvalidQuery(ApiError):
@@ -156,12 +162,10 @@ class InternalError(ApiError):
 
 INVALID_PARAMETERS: dict[str, type[ApiError]] = {
     "id": InvalidItemId,
-    "ids": InvalidItemId,
     "q": InvalidQuery,
     "category": InvalidCategory,
     "sub": InvalidCategory,
     "offset": InvalidOffset,
     "method": InvalidSource,
-    "origin": InvalidSource,
 }
 HTTP_ERRORS: dict[int, type[ApiError]] = {404: RouteNotFound, 405: MethodNotAllowed}
