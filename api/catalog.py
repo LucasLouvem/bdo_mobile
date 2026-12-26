@@ -17,12 +17,13 @@ ITEMS_URL = (
     "https://raw.githubusercontent.com/andreivreja/veliainn-market-resources"
     "/main/data/items_all.json"
 )
-# O GitHub costuma responder em menos de 1 s, mas às vezes a transferência trava
-# por uns 10 s. Tentar de novo cedo resolve e cabe nos 8 s das outras fontes.
-ITEMS_TIMEOUT_SECONDS = 2.5
-ITEMS_ATTEMPTS = 3
+# São 29 MB (4,6 MB comprimidos). Leva menos de 1 s em rede rápida, mas pode
+# passar de 2,5 s ou travar. As duas tentativas cabem nos 25 s de espera do app.
+ITEMS_TIMEOUT_SECONDS = 10.0
+ITEMS_ATTEMPTS = 2
 
-TTL_SECONDS = 3600.0
+# Nomes mudam pouco; os preços não passam por este cache.
+TTL_SECONDS = 24 * 3600.0
 # Prazo menor quando alguma fonte falhou, para completar o catálogo logo.
 PARTIAL_TTL_SECONDS = 15.0
 # Sem catálogo nenhum, o erro vale por este tempo. Evita que buscas simultâneas

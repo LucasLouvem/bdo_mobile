@@ -34,7 +34,7 @@ O `overrides` do `package.json` usa `minimatch` 11 no `@expo/fingerprint`, porqu
 - `src/MarketScreen.tsx`: tela e seus estados (inicial, buscando, erro, lista de resultados, detalhes do item).
 - `src/market.ts`: chamadas `GET /search` e `GET /market/{id}`, validação da URL e das respostas e mensagens de erro.
 
-O contrato da API está em [`../api/README.md`](../api/README.md#contratos). O app escolhe a mensagem pelo `error.code` e desiste após 12 segundos, mais que os 8 da API, para que o erro dela chegue primeiro.
+O contrato da API está em [`../api/README.md`](../api/README.md#contratos). O app escolhe a mensagem pelo `error.code` e desiste após 25 segundos na busca e 12 nos detalhes. Os prazos da API são menores (cerca de 20 e 8), para que o erro dela chegue primeiro. A primeira busca é a mais lenta, porque a API baixa o catálogo.
 
 O alvo é Android e iOS. A versão web serve para validar a interface durante o desenvolvimento.
 

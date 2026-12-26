@@ -101,11 +101,11 @@ Todos seguem o mesmo formato. Clientes devem usar `code`; `message` pode mudar.
 | 502 | `UPSTREAM_UNAVAILABLE` | Falha de conexão, ou a fonte respondeu com status diferente de 200 e 429 |
 | 502 | `UPSTREAM_INVALID_RESPONSE` | Resposta da Arsha fora do formato esperado |
 | 503 | `UPSTREAM_RATE_LIMITED` | A Arsha respondeu 429 |
-| 504 | `UPSTREAM_TIMEOUT` | A Arsha não concluiu a resposta em 8 segundos |
+| 504 | `UPSTREAM_TIMEOUT` | A fonte não concluiu a resposta no prazo: 8 segundos para a Arsha, 2 tentativas de 10 segundos para `items_all.json` |
 
 ## Fontes
 
-- **Nomes:** [`items_all.json`](https://raw.githubusercontent.com/andreivreja/veliainn-market-resources/main/data/items_all.json), campos `locale_name.pt` e `locale_name.us`. São 40.621 itens, 1.675 deles sem nome em nenhum dos dois idiomas. O repositório, de terceiros, não é atualizado desde maio de 2023 e não declara licença.
+- **Nomes:** [`items_all.json`](https://raw.githubusercontent.com/andreivreja/veliainn-market-resources/main/data/items_all.json), campos `locale_name.pt` e `locale_name.us`. São 40.621 itens, 1.675 deles sem nome em nenhum dos dois idiomas. Dados de [veliainn-market-resources](https://github.com/andreivreja/veliainn-market-resources), do [veliainn.com](https://veliainn.com), que os oferece a desenvolvedores no README. A API os lê em tempo de execução; não versione uma cópia. O repositório não declara licença, e a última atualização foi em maio de 2023.
 - **Mercado:** Arsha, `GET https://api.arsha.io/v2/sa/item?id={id}&lang=pt`.
 - **Nomes que faltam:** Arsha, `GET https://api.arsha.io/v2/sa/market?lang={pt|en}`. Preenche os itens ausentes da primeira fonte (3.777 em 26/12/2026) e a substitui se ela falhar.
 
@@ -118,9 +118,9 @@ Comportamento da Arsha observado em 26/12/2026:
 
 ### Cache
 
-A busca guarda o catálogo em memória por 1 hora. Um lock garante uma só atualização por vez, que baixa as três listas em paralelo. Se alguma fonte falhar, a API mantém o catálogo anterior ou, na falta dele, usa as fontes que responderam, e tenta de novo após 15 segundos. Enquanto o catálogo estiver incompleto, uma busca sem resultado devolve o erro da fonte, e não `[]`. Sem catálogo nenhum, toda busca devolve o erro, e a nova tentativa ocorre após 5 segundos.
+A busca guarda o catálogo em memória por 24 horas. Um lock garante uma só atualização por vez, que baixa as três listas em paralelo. Se alguma fonte falhar, a API mantém o catálogo anterior ou, na falta dele, usa as fontes que responderam, e tenta de novo após 15 segundos. Enquanto o catálogo estiver incompleto, uma busca sem resultado devolve o erro da fonte, e não `[]`. Sem catálogo nenhum, toda busca devolve o erro, e a nova tentativa ocorre após 5 segundos.
 
-O download de `items_all.json` às vezes trava. Por isso, ele tem até 3 tentativas de 2,5 segundos.
+O download de `items_all.json` (29 MB, 4,6 MB comprimidos) pode ser lento ou travar. Ele tem prazo de 10 segundos e uma nova tentativa se o prazo estourar. Assim, a primeira busca de uma instância pode levar até cerca de 20 segundos; clientes devem esperar 25. As buscas seguintes usam o cache.
 
 Cada instância da API tem o próprio cache. Na Vercel, a primeira busca de uma instância nova é mais lenta. `GET /market/{id}` não usa cache, para mostrar preços atuais.
 

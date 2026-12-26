@@ -100,9 +100,10 @@ async def fetch(
     timeout: float | None = None,
 ) -> bytes:
     """GET com limite de tempo total e falhas convertidas em MarketError."""
+    limit = timeout or TIMEOUT_SECONDS
     try:
-        async with asyncio.timeout(timeout or TIMEOUT_SECONDS):
-            response = await client.get(url, params=params)
+        async with asyncio.timeout(limit):
+            response = await client.get(url, params=params, timeout=limit)
     except (TimeoutError, httpx.TimeoutException) as exc:
         raise MarketError(
             504, "UPSTREAM_TIMEOUT", "O mercado demorou demais para responder."

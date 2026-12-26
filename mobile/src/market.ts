@@ -27,8 +27,10 @@ export type SearchItem = {
 /** Limite do GET /search. */
 export const MAX_QUERY_LENGTH = 100;
 
-// Maior que os 8 s da API, para que o erro dela chegue antes do nosso.
-const TIMEOUT_MS = 12_000;
+// Maiores que os prazos da API, para que o erro dela chegue antes do nosso.
+// A primeira busca pode esperar o download do catálogo (até 20 s).
+const SEARCH_TIMEOUT_MS = 25_000;
+const DETAIL_TIMEOUT_MS = 12_000;
 
 const API_URL_PATTERN = /^https?:\/\/[a-z0-9.-]+(:\d{1,5})?(\/[^\s?#]*)?$/i;
 
@@ -50,19 +52,23 @@ const MESSAGES: Record<string, string> = {
 export class MarketError extends Error {}
 
 export function searchItems(query: string): Promise<SearchItem[]> {
-  return request(`/search?q=${encodeURIComponent(query)}`, isSearchResult);
+  return request(`/search?q=${encodeURIComponent(query)}`, SEARCH_TIMEOUT_MS, isSearchResult);
 }
 
 export function fetchMarketItem(id: number): Promise<MarketItem> {
-  return request(`/market/${id}`, isMarketItem);
+  return request(`/market/${id}`, DETAIL_TIMEOUT_MS, isMarketItem);
 }
 
-async function request<T>(path: string, isValid: (body: unknown) => body is T): Promise<T> {
+async function request<T>(
+  path: string,
+  timeoutMs: number,
+  isValid: (body: unknown) => body is T,
+): Promise<T> {
   const baseUrl = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '');
   if (!baseUrl || !API_URL_PATTERN.test(baseUrl)) throw new MarketError(CONFIG_MESSAGE);
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(`${baseUrl}${path}`, { signal: controller.signal });
     const body: unknown = await response.json().catch((error: unknown) => {
