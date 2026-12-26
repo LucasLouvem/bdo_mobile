@@ -1,8 +1,9 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react';
-import { FlatList, Platform, Text, View, type FlatListInstance } from 'react-native';
+import { Platform, Text, View, type FlatListInstance } from 'react-native';
 
-import { ALL, single } from './addresses';
+import { ALL, categoryAddress, single } from './addresses';
+import { PageHead } from './Document';
 import type { AppError } from './errors';
 import { load, type Loadable } from './loadable';
 import {
@@ -13,7 +14,7 @@ import {
 } from './market';
 import { useNavigate } from './navigation';
 import { NotFound } from './NotFound';
-import { Failure, Filters, Loading, ResultRow } from './parts';
+import { Failure, Filters, ItemList, Loading } from './parts';
 import { ScreenFailure } from './ScreenFailure';
 import { useSession } from './session';
 import { styles } from './styles';
@@ -116,6 +117,7 @@ export function HomeScreen({ category = ALL, sub }: { category?: string; sub?: s
   if (home.error?.type === 'INVALID_CATEGORY') return <NotFound />;
   return (
     <>
+      <PageHead {...pageOf(home, categories)} />
       <HomeList
         home={home}
         categories={categories}
@@ -129,6 +131,21 @@ export function HomeScreen({ category = ALL, sub }: { category?: string; sub?: s
       <ScreenFailure failure={homeFailure(home)} onRetry={retryAll} />
     </>
   );
+}
+
+function pageOf({ category, sub }: Home, categories: Loadable<Category[]>) {
+  if (category === ALL) {
+    return {
+      description:
+        'Preços, receitas e fichas dos itens de Black Desert no Mercado Central da América do Sul.',
+    };
+  }
+  const chosen =
+    categories.status === 'success' ? categories.value.find(({ key }) => key === category) : null;
+  if (!chosen) return {};
+  const type = chosen.subs.find(({ key }) => key === sub);
+  const title = type ? `${chosen.name}: ${type.name}` : chosen.name;
+  return { title, description: `${title} no Mercado Central, com os mais vendidos primeiro.` };
 }
 
 function HomeList({
@@ -155,16 +172,15 @@ function HomeList({
           label="Categorias"
           options={categories.value}
           selected={home.category}
+          address={(key) => categoryAddress(key, null)}
           onSelect={(key) => onChoose(key, null)}
         />
       )}
-      <FlatList
+      <ItemList
         ref={list}
         testID="categorias"
-        style={styles.keepScroll}
-        data={home.items}
-        keyExtractor={(item) => String(item.id)}
-        renderItem={({ item }) => <ResultRow item={item} onPress={() => onOpen(item)} />}
+        items={home.items}
+        onOpen={onOpen}
         ListHeaderComponent={
           <HomeHeader
             home={home}
@@ -180,8 +196,6 @@ function HomeList({
           />
         }
         onEndReached={onLoadMore}
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled"
       />
     </>
   );
@@ -210,6 +224,7 @@ function HomeHeader({
           options={[{ key: ALL_SUBS, name: 'Tudo' }, ...subs]}
           selected={home.sub ?? ALL_SUBS}
           inset={false}
+          address={(key) => categoryAddress(home.category, key === ALL_SUBS ? null : key)}
           onSelect={(key) => onSelectSub(key === ALL_SUBS ? null : key)}
         />
       )}

@@ -31,7 +31,7 @@ O app recusa a consulta se `EXPO_PUBLIC_API_URL` estiver ausente ou não for uma
 
 Variáveis `EXPO_PUBLIC_*` ficam visíveis no app publicado: não coloque segredos nelas. Builds de produção devem apontar para uma URL HTTPS.
 
-Verificações: `npm run typecheck`, `npm run lint`, `npm test` e `npm audit`. O `npm test` roda `../tests/market-ui.cjs`.
+Verificações: `npm run typecheck`, `npm run lint`, `npm test` e `npm audit`. O `npm test` roda `../tests/market-ui.cjs`. O `npm run test:site` exporta o site e o testa no Chrome sem janela, com a API simulada; se o Chrome não for encontrado, informe `CHROME_PATH`.
 
 O `overrides` do `package.json` usa `minimatch` 11 no `@expo/fingerprint`, porque a versão 10 que ele pede tem vulnerabilidades conhecidas. Remova-o quando o Expo atualizar essa dependência.
 
@@ -48,6 +48,32 @@ Na ficha, só o identificador do fim vale. O nome é decorativo: um link com nom
 
 O site usa a saída `single` do Expo (`web.output` em `app.json`): um só `index.html` para todos os endereços. A saída `static` geraria uma página por item, o que exigiria consultar o catálogo inteiro nas fontes durante o build. Em troca, o servidor precisa devolver o `index.html` para qualquer endereço sem arquivo, a página não encontrada responde com status 200 e o HTML inicial é igual em todos os links.
 
+O título da aba e a descrição mudam por página, mas só depois que o JavaScript roda. Por isso a prévia de um link em redes sociais mostra apenas o nome do site: ela exigiria uma página gerada por item ou um servidor.
+
+## Publicar o site
+
+Na raiz do repositório:
+
+```sh
+EXPO_PUBLIC_API_URL=https://endereco-da-api npm run build:web
+```
+
+O resultado fica em `mobile/dist`, só com arquivos estáticos. O endereço da API entra no pacote durante o build: para mudá-lo, gere de novo. Sem a variável no ambiente, vale a do `.env.local`. A API precisa aceitar o endereço do site em `BDO_ALLOWED_ORIGINS`.
+
+Na Vercel, a pasta de saída é `dist`, a partir de `mobile/`, e a regra que faz link direto e recarregar funcionarem é:
+
+```json
+{ "rewrites": [{ "source": "/:path*", "destination": "/" }] }
+```
+
+Arquivos existentes têm prioridade sobre a regra. Em outra hospedagem, use a equivalente: sem arquivo, devolver o `index.html`.
+
+## Tela larga, teclado e mouse
+
+As medidas ficam em `src/theme.ts`. A lista usa de uma a três colunas, conforme a largura, e a ficha usa duas a partir de 900 px. O conteúdo tem até 1.200 px e fica no centro. Um celular em pé tem sempre uma coluna; um tablet largo segue a mesma regra do site.
+
+No site, itens, categorias e fonte são links: Ctrl, Shift, Cmd ou o botão do meio abrem outra aba. O foco do teclado tem contorno, Enter busca e Esc fecha o modal. O site não grava nada no navegador.
+
 ## Estrutura
 
 - `src/app/`: só os arquivos de rota do Expo Router. `_layout.tsx` monta a pilha de telas com o campo de busca fixo acima. A tela coberta continua montada, o que preserva a posição da rolagem ao voltar.
@@ -63,7 +89,10 @@ O site usa a saída `single` do Expo (`web.output` em `app.json`): um só `index
 - `src/market.ts`: chamadas à API, validação da URL e das respostas.
 - `src/errors.ts`: o erro único do app (`type`, `message`, `action`, `statusCode`), os que nascem no aparelho, os títulos e quando vale repetir.
 - `src/ErrorModal.tsx`: o modal de erro.
-- `src/theme.ts`: as cores.
+- `src/layout.ts`: o que muda com a largura da janela.
+- `src/AddressLink.tsx`: link no site, botão no aparelho.
+- `src/Document.web.tsx`: título, descrição e contorno do foco, só no site.
+- `src/theme.ts`: as cores e as medidas.
 
 O contrato da API está em [`../api/README.md`](../api/README.md#contratos). O app desiste após 25 segundos na busca, na ficha, na receita e nas versões, e 12 nos preços. Os prazos da API são menores (cerca de 20 e 8), para que o erro dela chegue primeiro. A primeira busca é a mais lenta, porque a API baixa o catálogo.
 

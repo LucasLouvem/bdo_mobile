@@ -2,6 +2,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { ScrollView } from 'react-native';
 
 import { itemIdOf, single } from './addresses';
+import { PageHead } from './Document';
 import { ItemDetail } from './ItemDetail';
 import { useNavigate } from './navigation';
 import { NotFound } from './NotFound';
@@ -25,8 +26,12 @@ function Item({ id }: { id: number }) {
   if (!known && info.status === 'error' && info.error.type === 'ITEM_NOT_FOUND') {
     return <NotFound />;
   }
+  const { name } = info.status === 'success' ? info.value : sheet.item;
+  const facts = info.status === 'success' ? info.value.description : null;
+  const about = name && `${name}: ficha, receita e preços no Mercado Central. ${facts ?? ''}`.trim();
   return (
     <>
+      <PageHead title={name} description={about} />
       <ScrollView
         style={styles.keepScroll}
         contentContainerStyle={styles.content}

@@ -29,6 +29,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
     "web": "expo start --web",
+    "build:web": "expo export --platform web --clear",
+    "test:site": "node ../tests/site.cjs",
     "test": "NODE_PATH=node_modules node ../tests/market-ui.cjs"
   },
   "private": true,

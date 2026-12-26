@@ -3,6 +3,7 @@ import { StatusBar } from 'expo-status-bar';
 import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { FocusStyle } from '../Document';
 import { SearchForm } from '../SearchForm';
 import { SessionProvider } from '../session';
 import { styles } from '../styles';
@@ -13,6 +14,7 @@ export const unstable_settings = { anchor: 'index' };
 export default function RootLayout() {
   return (
     <SessionProvider>
+      <FocusStyle />
       <StatusBar style="light" />
       <SafeAreaView style={styles.screen}>
         <SearchForm />

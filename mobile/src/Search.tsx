@@ -1,13 +1,14 @@
 import { Redirect, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useEffect, useEffectEvent, useState } from 'react';
-import { FlatList, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { single } from './addresses';
+import { PageHead } from './Document';
 import { formatNumber } from './format';
 import { load, LOADING, type Loadable } from './loadable';
 import { searchItems, type SearchItem, type SearchResults } from './market';
 import { useNavigate } from './navigation';
-import { Failure, LinkButton, Loading, ResultRow } from './parts';
+import { Failure, ItemList, LinkButton, Loading } from './parts';
 import { ScreenFailure } from './ScreenFailure';
 import { useSession } from './session';
 import { styles } from './styles';
@@ -55,6 +56,10 @@ function Results({ name }: { name: string }) {
 
   return (
     <>
+      <PageHead
+        title={`Busca por ${name}`}
+        description={`Itens de Black Desert com “${name}” no nome.`}
+      />
       <SearchList
         search={search}
         onRetry={retry}
@@ -88,12 +93,10 @@ function SearchList({
   const items = foundItems(search);
   const remaining = remainingItems(search);
   return (
-    <FlatList
+    <ItemList
       testID="busca"
-      style={styles.keepScroll}
-      data={items.slice(0, search.visible)}
-      keyExtractor={(item) => String(item.id)}
-      renderItem={({ item }) => <ResultRow item={item} onPress={() => onOpen(item)} />}
+      items={items.slice(0, search.visible)}
+      onOpen={onOpen}
       ListHeaderComponent={
         <View accessibilityLiveRegion="polite">
           {search.results.status === 'loading' && <Loading label="Buscando itens" />}
@@ -120,8 +123,6 @@ function SearchList({
         ) : undefined
       }
       onEndReached={onShowMore}
-      contentContainerStyle={styles.content}
-      keyboardShouldPersistTaps="handled"
     />
   );
 }

@@ -1,7 +1,20 @@
-import { useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from 'react-native';
+import { useState, type ComponentProps, type Ref } from 'react';
+import {
+  ActivityIndicator,
+  FlatList,
+  Image,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+  type FlatListInstance,
+} from 'react-native';
 
+import { AddressLink } from './AddressLink';
+import { itemAddress } from './addresses';
 import { canRetry, type AppError } from './errors';
+import { useLayout } from './layout';
 import type { Filter, SearchItem } from './market';
 import { styles } from './styles';
 import { colors } from './theme';
@@ -11,6 +24,7 @@ export function Filters({
   options,
   selected,
   inset = true,
+  address,
   onSelect,
 }: {
   label: string;
@@ -18,35 +32,50 @@ export function Filters({
   selected: string;
   /** Falso dentro da lista, que já tem a própria margem. */
   inset?: boolean;
+  address: (key: string) => string;
   onSelect: (key: string) => void;
 }) {
+  const wrapped = useLayout().columns > 1;
+  const web = Platform.OS === 'web';
+  // No site são links para outras páginas; no aparelho, abas da mesma tela.
+  const group = { role: web ? 'navigation' : 'tablist', 'aria-label': label } as const;
+  const filters = options.map(({ key, name }) => {
+    const current = key === selected;
+    return (
+      <AddressLink
+        key={key}
+        style={({ pressed }) => [
+          styles.filter,
+          current && styles.filterSelected,
+          pressed && styles.dimmed,
+        ]}
+        address={address(key)}
+        onPress={() => onSelect(key)}
+        {...(web
+          ? { 'aria-current': current ? 'page' : undefined }
+          : { role: 'tab', 'aria-selected': current })}
+      >
+        <Text style={current ? styles.filterTextSelected : styles.filterText}>{name}</Text>
+      </AddressLink>
+    );
+  });
+  if (wrapped) {
+    return (
+      <View style={[styles.filtersContent, styles.filtersWrapped, inset && styles.inset]} {...group}>
+        {filters}
+      </View>
+    );
+  }
   return (
     <ScrollView
       horizontal
       showsHorizontalScrollIndicator={false}
       style={styles.filters}
       contentContainerStyle={[styles.filtersContent, inset && styles.inset]}
-      role="tablist"
-      aria-label={label}
+      {...group}
       keyboardShouldPersistTaps="handled"
     >
-      {options.map(({ key, name }) => (
-        <Pressable
-          key={key}
-          style={({ pressed }) => [
-            styles.filter,
-            key === selected && styles.filterSelected,
-            pressed && styles.dimmed,
-          ]}
-          onPress={() => onSelect(key)}
-          role="tab"
-          aria-selected={key === selected}
-        >
-          <Text style={key === selected ? styles.filterTextSelected : styles.filterText}>
-            {name}
-          </Text>
-        </Pressable>
-      ))}
+      {filters}
     </ScrollView>
   );
 }
@@ -77,20 +106,30 @@ export function Failure({
 export function LinkButton({
   label,
   onPress,
-  role = 'button',
 }: {
   label: string;
   onPress: () => void;
-  role?: 'button' | 'link';
 }) {
   return (
     <Pressable
       style={({ pressed }) => [styles.link, pressed && styles.dimmed]}
       onPress={onPress}
-      accessibilityRole={role}
+      accessibilityRole="button"
     >
       <Text style={styles.linkText}>{label}</Text>
     </Pressable>
+  );
+}
+
+/** Com a aparência de `LinkButton`, para o que tem endereço. */
+export function TextLink({
+  label,
+  ...link
+}: { label: string } & Omit<ComponentProps<typeof AddressLink>, 'style' | 'children'>) {
+  return (
+    <AddressLink {...link} style={({ pressed }) => [styles.link, pressed && styles.dimmed]}>
+      <Text style={styles.linkText}>{label}</Text>
+    </AddressLink>
   );
 }
 
@@ -102,19 +141,62 @@ export function SectionTitle({ children }: { children: string }) {
   );
 }
 
-export function ResultRow({ item, onPress }: { item: SearchItem; onPress: () => void }) {
+type ItemListProps = Omit<
+  ComponentProps<typeof FlatList<SearchItem>>,
+  'data' | 'renderItem' | 'numColumns'
+> & {
+  ref?: Ref<FlatListInstance>;
+  items: SearchItem[];
+  onOpen: (item: SearchItem) => void;
+};
+
+/** Itens de uma categoria ou busca, em tantas colunas quantas couberem. */
+export function ItemList({ items, onOpen, ...list }: ItemListProps) {
+  const { columns } = useLayout();
+  const missing = (columns - (items.length % columns)) % columns;
   return (
-    <Pressable
+    <FlatList
+      // A quantidade de colunas não pode mudar em uma lista montada.
+      key={columns}
+      data={items}
+      keyExtractor={(item) => String(item.id)}
+      numColumns={columns}
+      columnWrapperStyle={columns > 1 ? styles.columns : undefined}
+      renderItem={({ item, index }) => {
+        const row = <ResultRow item={item} onPress={() => onOpen(item)} />;
+        if (columns === 1) return row;
+        return (
+          <>
+            <View style={styles.column}>{row}</View>
+            {/* Completa a última linha, para o item não ocupar a largura toda. */}
+            {index === items.length - 1 &&
+              Array.from({ length: missing }, (_, empty) => (
+                <View key={empty} style={styles.column} />
+              ))}
+          </>
+        );
+      }}
+      style={styles.keepScroll}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      {...list}
+    />
+  );
+}
+
+function ResultRow({ item, onPress }: { item: SearchItem; onPress: () => void }) {
+  return (
+    <AddressLink
       style={({ pressed }) => [styles.option, pressed && styles.dimmed]}
+      address={itemAddress(item)}
       onPress={onPress}
-      accessibilityRole="button"
     >
       <ItemImage uri={item.iconUrl ?? null} size={44} />
       <View style={styles.optionText}>
         <Text style={styles.cardTitle}>{item.name}</Text>
         {item.nameEn !== item.name && <Text style={styles.muted}>{item.nameEn}</Text>}
       </View>
-    </Pressable>
+    </AddressLink>
   );
 }
 

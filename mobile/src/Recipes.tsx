@@ -1,10 +1,12 @@
 import { createContext, Fragment, use, useEffect, useEffectEvent, useRef, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
+import { AddressLink } from './AddressLink';
+import { itemAddress } from './addresses';
 import { formatNumber } from './format';
 import { load } from './loadable';
 import { fetchIcons, MAX_ICONS, type ItemRef, type Recipe, type SearchItem } from './market';
-import { ItemImage, LinkButton } from './parts';
+import { ItemImage, LinkButton, TextLink } from './parts';
 import { styles } from './styles';
 
 // Cada imagem que falta custa uma leitura na fonte.
@@ -121,7 +123,8 @@ function Principal({ itemRef, onOpen }: { itemRef: ItemRef; onOpen: (item: Searc
   const { id, ...shown } = useItemRef(itemRef);
   const label = `Subproduto de ${shown.name}`;
   if (id === null) return <Text style={styles.message}>{label}</Text>;
-  return <LinkButton label={label} onPress={() => onOpen({ id, ...shown })} />;
+  const item = { id, ...shown };
+  return <TextLink label={label} address={itemAddress(item)} onPress={() => onOpen(item)} />;
 }
 
 export function ItemRefRow({
@@ -146,12 +149,12 @@ export function ItemRefRow({
   );
   if (id === null) return <View style={styles.ingredient}>{content}</View>;
   return (
-    <Pressable
+    <AddressLink
       style={({ pressed }) => [styles.ingredient, pressed && styles.dimmed]}
+      address={itemAddress({ id, name })}
       onPress={() => onOpen({ id, name, nameEn, iconUrl })}
-      accessibilityRole="button"
     >
       {content}
-    </Pressable>
+    </AddressLink>
   );
 }

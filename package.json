@@ -13,6 +13,8 @@
     "dev": "scripts/dev.sh all",
     "dev:api": "scripts/dev.sh api",
     "dev:app": "scripts/dev.sh app",
+    "build:web": "npm --prefix mobile run build:web",
+    "test:site": "npm --prefix mobile run test:site",
     "lint": "scripts/parallel.sh lint:api lint:app typecheck",
     "lint:api": "api/.venv/bin/ruff check api db tests ci",
     "lint:app": "npm --prefix mobile run lint",

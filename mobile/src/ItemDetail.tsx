@@ -5,6 +5,7 @@ import { EnhancementCard, ItemFacts } from './Facts';
 import type { SearchItem } from './market';
 import { Failure, ItemImage, LinkButton, Loading, SectionTitle } from './parts';
 import { Icons, ItemRefRow, RecipeList, recipeRefs, useMissingIcons } from './Recipes';
+import { useLayout } from './layout';
 import { isNotTraded, type Sheet } from './sheet';
 import { ItemSources } from './Sources';
 import { styles } from './styles';
@@ -38,6 +39,8 @@ export function ItemDetail({
   const name = (details ?? item).name || (info.status === 'error' ? 'Item sem nome' : '');
   const [allRecipes, setAllRecipes] = useState(false);
   const recipeCount = allRecipes ? Infinity : RECIPES_SHOWN;
+  const { sheetInColumns } = useLayout();
+  const part = sheetInColumns ? styles.sheetColumn : styles.part;
   const icons = useMissingIcons([
     ...(recipes.status === 'success' ? recipes.value.slice(0, recipeCount).flatMap(recipeRefs) : []),
     ...(byproducts?.status === 'success' ? byproducts.value : []),
@@ -59,82 +62,88 @@ export function ItemDetail({
         </View>
       </View>
 
-      {info.status === 'loading' && <Loading label="Carregando detalhes" />}
-      {info.status === 'error' && (
-        <Failure
-          title="Detalhes do item indisponíveis no momento."
-          error={info.error}
-          onRetry={onRetryInfo}
-        />
-      )}
-      {details && <ItemFacts info={details} />}
+      <View style={sheetInColumns ? styles.sheetColumns : styles.part}>
+        <View style={part}>
+          {info.status === 'loading' && <Loading label="Carregando detalhes" />}
+          {info.status === 'error' && (
+            <Failure
+              title="Detalhes do item indisponíveis no momento."
+              error={info.error}
+              onRetry={onRetryInfo}
+            />
+          )}
+          {details && <ItemFacts info={details} />}
 
-      {sources.status === 'success' && sources.value.length > 0 && (
-        <ItemSources itemId={item.id} groups={sources.value} />
-      )}
-      {/* 404: a fonte não tem o item, então não há o que mostrar. */}
-      {sources.status === 'error' && sources.error.statusCode !== 404 && (
-        <>
-          <SectionTitle>Como conseguir</SectionTitle>
-          <Failure
-            title="Informação indisponível no momento."
-            error={sources.error}
-            onRetry={onRetrySources}
-          />
-        </>
-      )}
-
-      <SectionTitle>Receita</SectionTitle>
-      {recipes.status === 'loading' && <Loading label="Carregando receita" />}
-      {recipes.status === 'error' && (
-        <Failure
-          title="Receita indisponível no momento."
-          error={recipes.error}
-          onRetry={onRetryRecipes}
-        />
-      )}
-      {recipes.status === 'success' && (
-        <RecipeList
-          recipes={recipes.value}
-          shown={recipeCount}
-          onShowAll={() => setAllRecipes(true)}
-          onOpen={onOpen}
-        />
-      )}
-
-      {byproducts && <SectionTitle>Subprodutos</SectionTitle>}
-      {byproducts?.status === 'loading' && <Loading label="Carregando subprodutos" />}
-      {byproducts?.status === 'error' && (
-        <Failure
-          title="Subprodutos indisponíveis no momento."
-          error={byproducts.error}
-          onRetry={onRetryByproducts}
-        />
-      )}
-      {byproducts?.status === 'success' && (
-        <View style={styles.card}>
-          {byproducts.value.map((byproduct, index) => (
-            <ItemRefRow key={index} itemRef={byproduct} onOpen={onOpen} />
-          ))}
+          {sources.status === 'success' && sources.value.length > 0 && (
+            <ItemSources itemId={item.id} groups={sources.value} />
+          )}
+          {/* 404: a fonte não tem o item, então não há o que mostrar. */}
+          {sources.status === 'error' && sources.error.statusCode !== 404 && (
+            <>
+              <SectionTitle>Como conseguir</SectionTitle>
+              <Failure
+                title="Informação indisponível no momento."
+                error={sources.error}
+                onRetry={onRetrySources}
+              />
+            </>
+          )}
         </View>
-      )}
 
-      <SectionTitle>Mercado</SectionTitle>
-      {market.status === 'loading' && <Loading label="Carregando preços" />}
-      {market.status === 'error' &&
-        (isNotTraded(market.error) ? (
-          <Text style={styles.muted}>{market.error.message}</Text>
-        ) : (
-          <Failure
-            title="Preços indisponíveis no momento."
-            error={market.error}
-            onRetry={onRetryMarket}
-          />
-        ))}
-      {market.status === 'success' &&
-        market.value.map((entry) => <EnhancementCard key={entry.sid} entry={entry} />)}
+        <View style={part}>
+          <SectionTitle>Receita</SectionTitle>
+          {recipes.status === 'loading' && <Loading label="Carregando receita" />}
+          {recipes.status === 'error' && (
+            <Failure
+              title="Receita indisponível no momento."
+              error={recipes.error}
+              onRetry={onRetryRecipes}
+            />
+          )}
+          {recipes.status === 'success' && (
+            <RecipeList
+              recipes={recipes.value}
+              shown={recipeCount}
+              onShowAll={() => setAllRecipes(true)}
+              onOpen={onOpen}
+            />
+          )}
 
-      {details && (details.versions ?? 1) > 1 && <Versions info={details} onOpen={onOpen} />}
+          {byproducts && <SectionTitle>Subprodutos</SectionTitle>}
+          {byproducts?.status === 'loading' && <Loading label="Carregando subprodutos" />}
+          {byproducts?.status === 'error' && (
+            <Failure
+              title="Subprodutos indisponíveis no momento."
+              error={byproducts.error}
+              onRetry={onRetryByproducts}
+            />
+          )}
+          {byproducts?.status === 'success' && (
+            <View style={styles.card}>
+              {byproducts.value.map((byproduct, index) => (
+                <ItemRefRow key={index} itemRef={byproduct} onOpen={onOpen} />
+              ))}
+            </View>
+          )}
+
+          <SectionTitle>Mercado</SectionTitle>
+          {market.status === 'loading' && <Loading label="Carregando preços" />}
+          {market.status === 'error' &&
+            (isNotTraded(market.error) ? (
+              <Text style={styles.muted}>{market.error.message}</Text>
+            ) : (
+              <Failure
+                title="Preços indisponíveis no momento."
+                error={market.error}
+                onRetry={onRetryMarket}
+              />
+            ))}
+          {market.status === 'success' &&
+            market.value.map((entry) => <EnhancementCard key={entry.sid} entry={entry} />)}
+
+          {details && (details.versions ?? 1) > 1 && <Versions info={details} onOpen={onOpen} />}
+        </View>
+      </View>
     </Icons>
   );
 }

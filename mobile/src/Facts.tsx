@@ -2,7 +2,7 @@ import { Linking, Text, View } from 'react-native';
 
 import { formatDate, formatNumber, silver } from './format';
 import type { Enhancement, ItemInfo } from './market';
-import { LinkButton, Row } from './parts';
+import { Row, TextLink } from './parts';
 import { styles } from './styles';
 
 export function ItemFacts({ info }: { info: ItemInfo }) {
@@ -26,10 +26,12 @@ export function ItemFacts({ info }: { info: ItemInfo }) {
         </View>
       )}
       {sourceUrl && (
-        <LinkButton
+        <TextLink
           label="Fonte: BDO Database"
           onPress={() => void Linking.openURL(sourceUrl).catch(() => undefined)}
-          role="link"
+          accessibilityRole="link"
+          address={sourceUrl}
+          external
         />
       )}
     </>

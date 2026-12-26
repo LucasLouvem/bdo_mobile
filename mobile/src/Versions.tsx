@@ -1,6 +1,8 @@
 import { useState } from 'react';
-import { Pressable, Text } from 'react-native';
+import { Text } from 'react-native';
 
+import { AddressLink } from './AddressLink';
+import { itemAddress } from './addresses';
 import { formatNumber } from './format';
 import { load, LOADING, type Loadable } from './loadable';
 import {
@@ -32,18 +34,18 @@ export function Versions({ info, onOpen }: { info: ItemInfo; onOpen: (item: Sear
     <>
       <SectionTitle>Mesmo nome no jogo</SectionTitle>
       {versions.map((version, index) => (
-        <Pressable
+        <AddressLink
           key={version.id}
           style={({ pressed }) => [styles.card, pressed && styles.dimmed]}
+          address={itemAddress(version)}
           onPress={() => onOpen(version)}
-          accessibilityRole="button"
         >
           <Text style={styles.cardTitle}>Versão {index + 2}</Text>
           <Text style={styles.muted}>
             {version.tradable ? 'Negociada no mercado' : 'Fora do mercado'}
           </Text>
           <VersionDifferences current={info} version={version} />
-        </Pressable>
+        </AddressLink>
       ))}
       {loading && <Loading label="Carregando versões" />}
       {page?.status === 'error' && (

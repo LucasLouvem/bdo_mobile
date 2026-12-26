@@ -1,18 +1,47 @@
 import { Platform, StyleSheet, type ViewStyle } from 'react-native';
 
-import { colors } from './theme';
+import { colors, layout } from './theme';
 
 export const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  content: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 24, gap: 12 },
-  top: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 12, gap: 12 },
+  content: {
+    width: '100%',
+    maxWidth: layout.contentWidth,
+    alignSelf: 'center',
+    paddingHorizontal: layout.margin,
+    paddingTop: 12,
+    paddingBottom: 24,
+    gap: layout.gap,
+  },
+  top: {
+    width: '100%',
+    maxWidth: layout.contentWidth,
+    alignSelf: 'center',
+    paddingHorizontal: layout.margin,
+    paddingTop: 12,
+    paddingBottom: 12,
+    gap: 12,
+  },
+  // Listas e fichas em colunas, só em tela larga.
+  columns: { flexDirection: 'row', gap: layout.gap },
+  column: { flex: 1, minWidth: 0 },
+  sheetColumns: { flexDirection: 'row', gap: 2 * layout.margin },
+  sheetColumn: { flex: 1, minWidth: 0, gap: layout.gap },
+  part: { gap: layout.gap },
   title: { color: colors.text, fontSize: 22, fontWeight: '700' },
   screens: { flex: 1 },
   // No site, a tela coberta some e reaparece; sem isto o navegador desloca a rolagem ao voltar.
   keepScroll: Platform.OS === 'web' ? ({ overflowAnchor: 'none' } as ViewStyle) : {},
   filters: { flexGrow: 0, flexShrink: 0 },
   filtersContent: { gap: 8 },
-  inset: { paddingHorizontal: 20 },
+  inset: { paddingHorizontal: layout.margin },
+  filtersWrapped: {
+    width: '100%',
+    maxWidth: layout.contentWidth,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
   filter: {
     minHeight: 48,
     minWidth: 48,
@@ -27,7 +56,7 @@ export const styles = StyleSheet.create({
   filterText: { color: colors.text, fontSize: 15 },
   filterTextSelected: { color: colors.background, fontSize: 15, fontWeight: '700' },
   muted: { color: colors.muted, fontSize: 15 },
-  form: { flexDirection: 'row', gap: 12 },
+  form: { flexDirection: 'row', gap: 12, maxWidth: layout.textWidth },
   // Sempre montado, para o leitor de tela notar a mudança; vazio, anula o espaço de `top`.
   emptyNotice: { marginTop: -12 },
   field: {
@@ -59,8 +88,9 @@ export const styles = StyleSheet.create({
   buttonText: { color: colors.background, fontSize: 16, fontWeight: '700' },
   result: { gap: 12 },
   error: { color: colors.error, fontSize: 16 },
-  message: { color: colors.text, fontSize: 16 },
+  message: { color: colors.text, fontSize: 16, maxWidth: layout.textWidth },
   option: {
+    flexGrow: 1,
     minHeight: 48,
     padding: 12,
     gap: 12,
