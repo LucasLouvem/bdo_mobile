@@ -1,8 +1,14 @@
-# BDO Companion (mobile)
+# Guia BDO (mobile)
 
-App em React Native, Expo SDK 58 e TypeScript. Tem uma tela, em português, que consulta itens do mercado central (SA) pelo nome.
+App em React Native, Expo SDK 58 e TypeScript. Tem uma tela, em português, que consulta itens do mercado central (SA) por categoria ou pelo nome.
 
-O usuário digita o nome em português ou inglês, toca em Buscar, escolhe um item da lista e vê preços e estoque. O ID do item só circula entre o app e a API: não aparece na tela nem é pedido ao usuário.
+O app abre com os itens mais vendidos e uma faixa de categorias. A lista cresce de 30 em 30 ao rolar e só traz itens do mercado; os não negociáveis aparecem na busca. Limpar a busca volta à categoria. Se a lista falhar, a busca continua funcionando.
+
+O usuário digita o nome em português ou inglês, toca em Buscar, escolhe um item da lista e vê a ficha (imagem, categoria, descrição, atributos, classes e fonte), a receita e o mercado. Cada parte carrega em separado: se uma falhar, as outras continuam.
+
+Se fabricar o item pode render outro, a seção Subprodutos o mostra; na ficha do subproduto, a receita indica o item principal. Tocar em um ingrediente, subproduto ou principal abre a ficha dele. Voltar, na tela ou no Android, retorna à ficha anterior, em qualquer profundidade, e depois à lista, na mesma posição e sem consultar de novo. Na tela de resultados, o botão voltar do Android limpa a busca. O app não grava nada no aparelho.
+
+O ID do item só circula entre o app e a API: não aparece na tela nem é pedido ao usuário.
 
 ## Executar
 
@@ -31,13 +37,29 @@ O `overrides` do `package.json` usa `minimatch` 11 no `@expo/fingerprint`, porqu
 
 ## Estrutura
 
-- `src/MarketScreen.tsx`: tela e seus estados (inicial, buscando, erro, lista de resultados, detalhes do item).
-- `src/market.ts`: chamadas `GET /search` e `GET /market/{id}`, validação da URL e das respostas e mensagens de erro.
+- `src/MarketScreen.tsx`: a navegação, em três níveis sobrepostos: categorias, resultados da busca e fichas. O nível coberto continua montado e oculto ao leitor de tela, o que preserva a posição da rolagem ao voltar.
+- `src/Home.tsx` e `src/Search.tsx`: o estado e a lista das categorias e da busca.
+- `src/sheets.ts`: as fichas abertas e a carga de cada parte delas.
+- `src/ItemDetail.tsx`: a ficha, com as seções em `Facts.tsx` (dados e preços), `Sources.tsx`, `Recipes.tsx` e `Versions.tsx`.
+- `src/parts.tsx` e `src/styles.ts`: componentes e estilos usados por mais de uma tela.
+- `src/loadable.ts` e `src/format.ts`: estado de uma consulta e formatos de número e data.
+- `src/market.ts`: chamadas à API, validação da URL e das respostas.
+- `src/errors.ts`: o erro único do app (`type`, `message`, `action`, `statusCode`), os que nascem no aparelho, os títulos e quando vale repetir.
+- `src/ErrorModal.tsx`: o modal de erro.
+- `src/theme.ts`: as cores.
 
-O contrato da API está em [`../api/README.md`](../api/README.md#contratos). O app escolhe a mensagem pelo `error.code` e desiste após 25 segundos na busca e 12 nos detalhes. Os prazos da API são menores (cerca de 20 e 8), para que o erro dela chegue primeiro. A primeira busca é a mais lenta, porque a API baixa o catálogo.
+O contrato da API está em [`../api/README.md`](../api/README.md#contratos). O app desiste após 25 segundos na busca, na ficha, na receita e nas versões, e 12 nos preços. Os prazos da API são menores (cerca de 20 e 8), para que o erro dela chegue primeiro. A primeira busca é a mais lenta, porque a API baixa o catálogo.
+
+O app mostra `message` e `action` da API. Sem conexão, prazo esgotado, resposta inválida e URL ausente usam o mesmo formato, com `statusCode` nulo. Um erro fora do formato vira o genérico; o texto recebido nunca aparece.
+
+O modal abre quando a falha impede o que a pessoa pediu: a busca, a lista inicial, uma categoria ou a ficha inteira. Falha em uma parte da ficha, nas categorias ou ao carregar mais itens fica como aviso no local. O modal é calculado do estado do nível à mostra, por isso há no máximo um, e uma resposta atrasada de outra tela não o abre.
 
 O alvo é Android e iOS. A versão web serve para validar a interface durante o desenvolvimento.
 
-A API devolve todos os resultados, e a tela os mostra de 30 em 30: ao chegar ao fim da lista ou ao tocar em Mostrar mais. A lista inclui itens que não são negociados no mercado; ao abrir um deles, o app avisa.
+Na busca, a API devolve todos os resultados, e a tela os mostra de 30 em 30: ao chegar ao fim da lista ou ao tocar em Mostrar mais. A lista inclui itens que não são negociados no mercado; ao abrir um deles, o app avisa. Se a API sinalizar um resultado incompleto, a lista traz um aviso com Tentar de novo.
 
-Itens diferentes podem ter nomes iguais nos dois idiomas; nesse caso aparecem como linhas iguais, com os negociáveis primeiro.
+A seção Como conseguir mostra pesca, coleta, caça, produção em nodes e compra de NPC. Os lugares que faltam carregam só a pedido, em páginas. Ela some quando não há dados ou quando a fonte não tem o item.
+
+Registros com os mesmos nomes nos dois idiomas formam uma linha. A ficha dá acesso aos outros em Outras versões, que mostra só o que difere da ficha aberta.
+
+Itens fora do mercado chegam sem imagem na receita. O app as pede em seguida, em lotes de 20, só para as receitas à mostra e até 60 por ficha. Sem imagem, ou se ela falhar, aparece um ícone padrão. Os tipos de receita usam os termos listados em [`../api/README.md`](../api/README.md#termos-em-português); um tipo desconhecido aparece como Produção. Quando um ingrediente aceita substitutos, o cartão os lista separados por “ou”, e cada um abre a própria ficha. Cartões do mesmo tipo são numerados. O local da oficina não aparece, porque a fonte só o traz em inglês.
