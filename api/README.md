@@ -36,7 +36,22 @@ O CORS só libera GET, sem credenciais. Um preflight recusado recebe 400 em text
 
 `200` com `{"status": "ok"}`. Indica só que a API está no ar; não consulta a Arsha.
 
+### `GET /search?q={nome}`
+
+Busca itens do jogo pelo nome em português ou inglês, inclusive os não negociáveis. `q` tem de 1 a 100 caracteres e não pode ser só espaços.
+
+```json
+[{ "id": 4001, "name": "Minério de Ferro", "nameEn": "Iron Ore" }]
+```
+
+- Aceita parte do nome e ignora acentos, caixa e espaços extras.
+- Devolve todos os itens encontrados, sem limite: primeiro os de nome igual ao texto, depois os que começam com ele, depois os demais, em ordem alfabética. Sem resultado, devolve `[]`.
+- Se a Arsha não tem o nome em um idioma, o campo repete o nome do outro.
+- Itens diferentes podem ter os mesmos nomes. Só o `id` os distingue; os negociáveis vêm primeiro.
+
 ### `GET /market/{id}`
+
+Detalhes de um item escolhido em `/search`. O app não mostra o `id` ao usuário.
 
 `id`: inteiro de 1 a 2147483647.
 
@@ -80,26 +95,38 @@ Todos seguem o mesmo formato. Clientes devem usar `code`; `message` pode mudar.
 | 404 | `ITEM_NOT_FOUND` | ID inexistente ou item não negociável |
 | 404 | `ROUTE_NOT_FOUND` | Rota inexistente |
 | 405 | `METHOD_NOT_ALLOWED` | Método diferente de GET |
+| 422 | `INVALID_QUERY` | `q` ausente, em branco ou com mais de 100 caracteres |
 | 422 | `INVALID_ITEM_ID` | ID não inteiro ou fora do intervalo |
 | 500 | `INTERNAL_ERROR` | Falha inesperada na API |
-| 502 | `UPSTREAM_UNAVAILABLE` | Falha de conexão, ou a Arsha respondeu com status diferente de 200 e 429 |
+| 502 | `UPSTREAM_UNAVAILABLE` | Falha de conexão, ou a fonte respondeu com status diferente de 200 e 429 |
 | 502 | `UPSTREAM_INVALID_RESPONSE` | Resposta da Arsha fora do formato esperado |
 | 503 | `UPSTREAM_RATE_LIMITED` | A Arsha respondeu 429 |
 | 504 | `UPSTREAM_TIMEOUT` | A Arsha não concluiu a resposta em 8 segundos |
 
-## Comportamento da Arsha
+## Fontes
 
-Origem: `GET https://api.arsha.io/v2/sa/item?id={id}&lang=pt`. Observado em 26/12/2026:
+- **Nomes:** [`items_all.json`](https://raw.githubusercontent.com/andreivreja/veliainn-market-resources/main/data/items_all.json), campos `locale_name.pt` e `locale_name.us`. São 40.621 itens, 1.675 deles sem nome em nenhum dos dois idiomas. O repositório, de terceiros, não é atualizado desde maio de 2023 e não declara licença.
+- **Mercado:** Arsha, `GET https://api.arsha.io/v2/sa/item?id={id}&lang=pt`.
+- **Nomes que faltam:** Arsha, `GET https://api.arsha.io/v2/sa/market?lang={pt|en}`. Preenche os itens ausentes da primeira fonte (3.777 em 26/12/2026) e a substitui se ela falhar.
+
+Comportamento da Arsha observado em 26/12/2026:
 
 - Devolve um objeto para itens sem aprimoramento e uma lista para os demais.
 - Responde 200 para IDs inexistentes, com nome `NONAME` e valores zerados. Itens não negociáveis (ex.: ID 1) têm nome, mas também vêm zerados. Por isso a API responde 404 quando `priceMax` é zero em todas as faixas.
 
-A API não repete chamadas que falham e não guarda cache.
+- Na lista do mercado, um item sem tradução vem com o nome `NONAME`.
+
+### Cache
+
+A busca guarda o catálogo em memória por 1 hora. Um lock garante uma só atualização por vez, que baixa as três listas em paralelo. Se alguma fonte falhar, a API mantém o catálogo anterior ou, na falta dele, usa as fontes que responderam, e tenta de novo após 1 minuto. Se todas falharem e não houver catálogo, devolve o erro e tenta de novo após 5 segundos.
+
+Cada instância da API tem o próprio cache. Na Vercel, a primeira busca de uma instância nova é mais lenta. `GET /market/{id}` não usa cache, para mostrar preços atuais.
 
 ## Pontos para testes
 
 - `main.get_http_client` é uma dependência do FastAPI: substitua-a em `app.dependency_overrides` por um `httpx.AsyncClient` com `MockTransport` para simular a Arsha.
-- `arsha.TIMEOUT_SECONDS` é lido a cada chamada e pode ser reduzido.
+- `main.catalog` guarda o cache da busca. Substitua-o por um `catalog.Catalog()` novo para isolar um teste.
+- `arsha.TIMEOUT_SECONDS`, `catalog.TTL_SECONDS`, `catalog.PARTIAL_TTL_SECONDS` e `catalog.ERROR_TTL_SECONDS` são lidos a cada chamada e podem ser reduzidos.
 
 ## Vercel
 

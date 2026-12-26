@@ -7,7 +7,7 @@ from typing import Annotated
 import httpx
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
-ARSHA_ITEM_URL = "https://api.arsha.io/v2/sa/item"
+ARSHA_URL = "https://api.arsha.io/v2/sa"
 # Limite da chamada inteira. O timeout do httpx vale por fase (conexão, cada
 # leitura), então sozinho não limita uma resposta que chega aos poucos.
 TIMEOUT_SECONDS = 8.0
@@ -40,6 +40,11 @@ class ArshaEntry(BaseModel):
     lastSoldTime: NonNegativeInt
 
 
+class ArshaName(BaseModel):
+    id: Annotated[int, Field(ge=1)]
+    name: str
+
+
 class Enhancement(BaseModel):
     sid: int
     minEnhance: int
@@ -62,14 +67,39 @@ class MarketItem(BaseModel):
 
 # Itens sem aprimoramento chegam como objeto; os demais, como lista.
 _payload = TypeAdapter(ArshaEntry | Annotated[list[ArshaEntry], Field(min_length=1)])
+_names = TypeAdapter(Annotated[list[ArshaName], Field(min_length=1)])
 
 
 async def fetch_item(client: httpx.AsyncClient, item_id: int) -> MarketItem:
+    content = await fetch(client, f"{ARSHA_URL}/item", {"id": item_id, "lang": "pt"})
+    try:
+        payload = _payload.validate_json(content)
+        entries = payload if isinstance(payload, list) else [payload]
+        if any(entry.id != item_id for entry in entries):
+            raise ValueError("ID divergente na resposta da Arsha")
+        return _to_item(item_id, entries)
+    except (ValidationError, ValueError, OverflowError, OSError) as exc:
+        raise invalid_response() from exc
+
+
+async def fetch_names(client: httpx.AsyncClient, lang: str) -> dict[int, str]:
+    """Nomes de todos os itens do mercado em um idioma, sem os que faltam na Arsha."""
+    content = await fetch(client, f"{ARSHA_URL}/market", {"lang": lang})
+    try:
+        entries = _names.validate_json(content)
+    except ValidationError as exc:
+        raise invalid_response() from exc
+    names = {entry.id: clean_name(entry.name) for entry in entries}
+    return {item_id: name for item_id, name in names.items() if name}
+
+
+async def fetch(
+    client: httpx.AsyncClient, url: str, params: dict[str, str | int] | None = None
+) -> bytes:
+    """GET com limite de tempo total e falhas convertidas em MarketError."""
     try:
         async with asyncio.timeout(TIMEOUT_SECONDS):
-            response = await client.get(
-                ARSHA_ITEM_URL, params={"id": item_id, "lang": "pt"}
-            )
+            response = await client.get(url, params=params)
     except (TimeoutError, httpx.TimeoutException) as exc:
         raise MarketError(
             504, "UPSTREAM_TIMEOUT", "O mercado demorou demais para responder."
@@ -87,17 +117,19 @@ async def fetch_item(client: httpx.AsyncClient, item_id: int) -> MarketItem:
         raise MarketError(
             502, "UPSTREAM_UNAVAILABLE", "O mercado está indisponível no momento."
         )
+    return response.content
 
-    try:
-        payload = _payload.validate_json(response.content)
-        entries = payload if isinstance(payload, list) else [payload]
-        if any(entry.id != item_id for entry in entries):
-            raise ValueError("ID divergente na resposta da Arsha")
-        return _to_item(item_id, entries)
-    except (ValidationError, ValueError, OverflowError, OSError) as exc:
-        raise MarketError(
-            502, "UPSTREAM_INVALID_RESPONSE", "O mercado enviou uma resposta inválida."
-        ) from exc
+
+def invalid_response() -> MarketError:
+    return MarketError(
+        502, "UPSTREAM_INVALID_RESPONSE", "O mercado enviou uma resposta inválida."
+    )
+
+
+def clean_name(name: str | None) -> str | None:
+    """A Arsha usa "NONAME" quando não tem o nome no idioma pedido."""
+    name = (name or "").strip()
+    return None if name in ("", "NONAME") else name
 
 
 def _to_item(item_id: int, entries: list[ArshaEntry]) -> MarketItem:
@@ -106,11 +138,10 @@ def _to_item(item_id: int, entries: list[ArshaEntry]) -> MarketItem:
     if all(entry.priceMax == 0 for entry in entries):
         raise MarketError(404, "ITEM_NOT_FOUND", "Item não encontrado no mercado.")
 
-    name = entries[0].name.strip()
     return MarketItem(
         id=item_id,
         region="SA",
-        name=None if name in ("", "NONAME") else name,
+        name=clean_name(entries[0].name),
         enhancements=[
             Enhancement(
                 **entry.model_dump(exclude={"id", "name", "lastSoldPrice", "lastSoldTime"}),

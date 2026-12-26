@@ -2,22 +2,27 @@
 
 import logging
 from collections.abc import AsyncIterator
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 import httpx
-from fastapi import Depends, FastAPI, Path, Request
+from fastapi import Depends, FastAPI, Path, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 
 from arsha import TIMEOUT_SECONDS, MarketError, MarketItem, fetch_item
+from catalog import Catalog, SearchItem
 from config import allowed_origins
 
 logger = logging.getLogger("bdo_api")
 
 MAX_ITEM_ID = 2_147_483_647
+MAX_QUERY_LENGTH = 100
+
+catalog = Catalog()
 
 
 class Health(BaseModel):
@@ -34,6 +39,8 @@ class ErrorResponse(BaseModel):
 
 
 app = FastAPI(title="BDO Companion API", version="0.1.0")
+# Buscas curtas passam de 3 MB sem compressão, perto do limite da Vercel (4,5 MB).
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.add_middleware(
     CORSMiddleware, allow_origins=allowed_origins(), allow_methods=["GET"]
 )
@@ -42,6 +49,10 @@ app.add_middleware(
 async def get_http_client() -> AsyncIterator[httpx.AsyncClient]:
     async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as client:
         yield client
+
+
+def error_models(*statuses: int) -> dict[int | str, dict[str, Any]]:
+    return {status: {"model": ErrorResponse} for status in statuses}
 
 
 def error_response(
@@ -63,6 +74,10 @@ async def handle_market_error(request: Request, exc: MarketError) -> JSONRespons
 async def handle_validation_error(
     request: Request, exc: RequestValidationError
 ) -> JSONResponse:
+    if exc.errors()[0]["loc"][0] == "query":
+        return error_response(
+            422, "INVALID_QUERY", f"Informe um nome com até {MAX_QUERY_LENGTH} caracteres."
+        )
     return error_response(
         422, "INVALID_ITEM_ID", f"O ID deve ser um inteiro entre 1 e {MAX_ITEM_ID}."
     )
@@ -88,10 +103,16 @@ async def health() -> Health:
     return Health()
 
 
-@app.get(
-    "/market/{id}",
-    responses={status: {"model": ErrorResponse} for status in (404, 422, 500, 502, 503, 504)},
-)
+@app.get("/search", responses=error_models(422, 500, 502, 503, 504))
+async def search(
+    q: Annotated[str, Query(max_length=MAX_QUERY_LENGTH, pattern=r"\S")],
+    client: Annotated[httpx.AsyncClient, Depends(get_http_client)],
+) -> list[SearchItem]:
+    """Busca itens do jogo pelo nome em português ou inglês."""
+    return await catalog.search(client, q)
+
+
+@app.get("/market/{id}", responses=error_models(404, 422, 500, 502, 503, 504))
 async def market(
     id: Annotated[int, Path(ge=1, le=MAX_ITEM_ID)],
     client: Annotated[httpx.AsyncClient, Depends(get_http_client)],
