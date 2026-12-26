@@ -39,3 +39,24 @@ class SearchTests(unittest.TestCase):
 
     def test_no_matches(self):
         self.assertEqual(self.search("zzzinexistenteqaquatro"), [])
+
+    def test_tuvala_prefix_keeps_all_matches(self):
+        results = {}
+        for query in ("tuva", "Tuvala"):
+            with self.subTest(query=query):
+                rows = self.search(query)
+                results[query] = rows
+                for item in rows:
+                    self.assertTrue(
+                        any(query.casefold() in item[key].casefold()
+                            for key in ("name", "nameEn")),
+                        item,
+                    )
+                with self.subTest(check="distinct_items"):
+                    self.assertGreater(len({item["id"] for item in rows}), 30)
+                with self.subTest(check="helmet"):
+                    self.assertIn("Tuvala Helmet", [item["nameEn"] for item in rows])
+
+        if len(results) == 2:
+            missing = [row for row in results["Tuvala"] if row not in results["tuva"]]
+            self.assertEqual(missing, [], "tuva deve incluir todos os itens de Tuvala")
