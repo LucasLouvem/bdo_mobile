@@ -104,6 +104,7 @@ No site, itens e categorias são links: Ctrl, Shift, Cmd ou o botão do meio abr
 - `src/NotFound.tsx`: a página não encontrada.
 - `src/ItemDetail.tsx`: a ficha, com as seções em `Facts.tsx` (dados e preços), `Sources.tsx`, `Recipes.tsx`, `Uses.tsx` e `Versions.tsx`.
 - `src/parts.tsx`: componentes usados por mais de uma tela.
+- `src/methods.ts`: o nome do modo de fazer e o que distingue um método dos outros.
 - `src/loadable.ts` e `src/format.ts`: estado de uma consulta e formatos de número e data.
 - `src/market.ts`: chamadas à API, validação da URL e das respostas.
 - `src/errors.ts`: o erro único do app (`type`, `message`, `action`, `statusCode`), os que nascem no aparelho, os títulos e quando vale repetir.
@@ -128,11 +129,13 @@ A descrição é o texto do jogo. Se for longa, aparece o começo com Ver mais. 
 
 A seção Como conseguir mostra coleta, produção em nodes e compra de NPC. O que passa dos primeiros carrega só a pedido, em páginas. Ela some quando não há dados. Uma forma que o app não conhece fica de fora.
 
+Com uma só receita, os ingredientes aparecem direto. Com mais de uma, cada uma é um cartão fechado, Método 1, Método 2, na ordem da API, que abre e fecha ao toque; vários podem ficar abertos. Aparecem 5, e Mostrar todos traz o resto. O cartão fechado mostra o modo de fazer e, se for subproduto, o item principal. Quando o modo se repete, mostra também o que muda, como “com Óleo de Gergelim”: só os ingredientes que não estão em todos os métodos daquele modo, ou a quantidade, se for só ela que muda. Dois ingredientes diferentes com o mesmo nome no jogo dão cartões iguais.
+
 A seção O que dá para fazer, logo abaixo da Receita, lista os itens que usam o da ficha. Começa com 5; Ver todos mostra a primeira página, e o resto vem de 30 em 30. “Usa 3” é a quantidade do item da ficha; sem número, o jogo não informa ou ela muda entre as receitas. Tocar abre a ficha do produto. Com uma API sem essa rota, a seção não aparece.
 
 Registros com os mesmos nomes formam uma linha. A ficha dá acesso aos outros em Outras versões, que mostra só o que difere da ficha aberta.
 
-Um `iconUrl` que começa com `/` é completado com o endereço da API. Sem imagem, ou se ela falhar, aparece um ícone padrão. Um ingrediente sem quantidade conhecida mostra “Quantidade não informada”, e o aprimoramento exigido fica ao lado do nome. Os tipos de receita usam os termos listados em [`../api/README.md`](../api/README.md#termos-em-português); um tipo desconhecido aparece como Produção. Quando um ingrediente aceita substitutos, o cartão os lista separados por “ou”, e cada um abre a própria ficha. Cartões do mesmo tipo são numerados. A receita feita em oficina mostra o nome dela no lugar do tipo.
+Um `iconUrl` que começa com `/` é completado com o endereço da API. Sem imagem, ou se ela falhar, aparece um ícone padrão. Um ingrediente sem quantidade conhecida mostra “Quantidade não informada”, e o aprimoramento exigido fica ao lado do nome. Os tipos de receita usam os termos listados em [`../api/README.md`](../api/README.md#termos-em-português); um tipo desconhecido aparece como Produção. A receita feita em oficina mostra o nome dela no lugar do tipo.
 
 O aviso de projeto de fãs fica no fim da lista Todos e no fim de cada ficha.
 

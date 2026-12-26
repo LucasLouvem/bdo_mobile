@@ -139,8 +139,7 @@ Formas de fabricar o item. Traz só o primeiro nível; para a receita de um ingr
         "nameEn": "Melted Copper Shard",
         "iconUrl": "https://s1.pearlcdn.com/NAEU/TradeMarket/Common/img/BDO/item/4057.png",
         "quantity": 5,
-        "level": null,
-        "alternatives": []
+        "level": null
       }
     ],
     "byproductOf": null
@@ -154,7 +153,7 @@ Formas de fabricar o item. Traz só o primeiro nível; para a receita de um ingr
 - `level` é o aprimoramento que o ingrediente precisa ter, ou `null`.
 - Receitas iguais viram uma, com todos os `ids`, mesmo com os ingredientes em outra ordem.
 - `ids` só distingue as receitas de uma mesma resposta. Os valores mudam a cada importação: não os guarde.
-- Receitas que só trocam um ingrediente, na mesma quantidade e no mesmo aprimoramento, também viram uma. `alternatives` traz as outras opções dele, com `id`, `name`, `nameEn` e `iconUrl`. O tipo, a oficina, `byproductOf` e o resto têm de ser iguais. Se uma receita varia em mais de uma posição em relação às outras, ou só tem um ingrediente, nada é juntado.
+- Só as receitas iguais viram uma. As que trocam um ingrediente, ou só a quantidade, vêm separadas, cada uma completa.
 - `nameEn` é `null` nos itens fora do mercado. `name` é `null` quando nem o jogo nomeia o item.
 - `byproductOf` traz `id`, `name`, `nameEn` e `iconUrl` do item principal quando este sai como subproduto da receita dele. Nas receitas comuns é `null`.
 - A quantidade produzida não aparece, porque o jogo não a informa.

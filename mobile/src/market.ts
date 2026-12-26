@@ -76,8 +76,6 @@ export type Ingredient = ItemRef & {
   quantity: number | null;
   /** Aprimoramento exigido. */
   level?: number | null;
-  /** Itens que servem no lugar deste, na mesma quantidade. */
-  alternatives?: ItemRef[];
 };
 
 export type Recipe = {
@@ -425,7 +423,6 @@ function isIngredient(value: unknown): value is Ingredient {
     isRecord(value) &&
     isNumberOrNull(value.quantity) &&
     (value.level == null || typeof value.level === 'number') &&
-    (value.alternatives === undefined || isItemRefList(value.alternatives)) &&
     isItemRef(value)
   );
 }

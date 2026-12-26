@@ -1,15 +1,14 @@
 """Receitas de um item e o que se faz com ele. Só o primeiro nível: o app navega de item em item."""
 
 import asyncio
-from collections import Counter, defaultdict
+from collections import defaultdict
 from collections.abc import Hashable
-from typing import NamedTuple
 
 from pydantic import BaseModel
 
 from catalog import Catalog, Entry
 from errors import ItemNotFound
-from game import Game, GameInput, GameName, GameRecipe
+from game import Game, GameName, GameRecipe
 
 USES_PAGE_SIZE = 30
 
@@ -28,12 +27,10 @@ class Ingredient(ItemRef):
     quantity: int | None
     # Aprimoramento que o ingrediente precisa ter.
     level: int | None = None
-    # Itens que servem no lugar deste, na mesma quantidade.
-    alternatives: list[ItemRef]
 
 
 class Recipe(BaseModel):
-    # Receitas iguais, ou que só trocam um ingrediente, viram uma, com todos os IDs.
+    # Receitas iguais viram uma, com todos os IDs.
     # Um ID só distingue as receitas entre si: muda quando os dados do jogo são reimportados.
     ids: list[str]
     type: str
@@ -74,7 +71,7 @@ class Recipes:
         if not found:
             raise ItemNotFound
         refs = _Refs(found.names, entries)
-        return [_to_recipe(method, refs) for method in _methods(found.recipes)]
+        return [_to_recipe(equal, refs) for equal in _group_equal(found.recipes)]
 
     async def byproducts(self, item_id: int) -> list[ItemRef]:
         """Itens que podem sair ao fabricar este. O jogo não informa chance nem quantidade."""
@@ -127,78 +124,25 @@ class _Refs:
         )
 
 
-class _Method(NamedTuple):
-    records: list[GameRecipe]
-    # As opções do ingrediente que muda, contando a da primeira receita.
-    options: list[GameInput]
-
-
-def _to_recipe(method: _Method, refs: _Refs) -> Recipe:
-    record = method.records[0]
-    varying, *others = method.options or [None]
+def _to_recipe(equal: list[GameRecipe], refs: _Refs) -> Recipe:
+    record = equal[0]
     return Recipe(
-        ids=[str(same.id) for same in method.records],
+        ids=[str(same.id) for same in equal],
         type=record.type,
         station=record.station,
         ingredients=[
-            Ingredient(
-                **refs.get(entry.id).model_dump(),
-                quantity=entry.count,
-                level=entry.level,
-                alternatives=[refs.get(o.id) for o in others if o] if entry == varying else [],
-            )
+            Ingredient(**refs.get(entry.id).model_dump(), quantity=entry.count, level=entry.level)
             for entry in record.inputs
         ],
         byproductOf=refs.get(record.byproduct_of) if record.byproduct_of else None,
     )
 
 
-type _Input = tuple[int, int, int]
-
-
-def _signature(record: GameRecipe, inputs: list[_Input]) -> Hashable:
-    return (record.type, record.station, record.byproduct_of, tuple(inputs))
-
-
-def _inputs(record: GameRecipe) -> list[_Input]:
-    # Zero no lugar do que falta, que o jogo nunca usa, para poder ordenar.
-    return sorted((entry.id, entry.count or 0, entry.level or 0) for entry in record.inputs)
-
-
-def _methods(records: list[GameRecipe]) -> list[_Method]:
-    """Junta receitas iguais e as que trocam um só ingrediente, sem depender da ordem deles."""
-    equal: dict[Hashable, list[GameRecipe]] = defaultdict(list)
+def _group_equal(records: list[GameRecipe]) -> list[list[GameRecipe]]:
+    """Junta as receitas iguais, sem depender da ordem dos ingredientes."""
+    groups: dict[Hashable, list[GameRecipe]] = defaultdict(list)
     for record in records:
-        equal[_signature(record, _inputs(record))].append(record)
-    recipes = list(equal.values())
-
-    # Tirado um ingrediente, sobra o que a receita teria em comum com as outras opções.
-    varying: dict[Hashable, dict[int, _Input]] = defaultdict(dict)
-    for index, [record, *_] in enumerate(recipes):
-        inputs = _inputs(record)
-        for position, option in enumerate(inputs):
-            rest = inputs[:position] + inputs[position + 1 :]
-            if rest:
-                # As opções têm a mesma quantidade e o mesmo aprimoramento.
-                varying[option[1:], _signature(record, rest)][index] = option
-
-    groups = [group for group in varying.values() if len(group) > 1]
-    # Quem varia em mais de uma posição não entra: o cartão sugeriria combinações inexistentes.
-    positions = Counter(index for group in groups for index in group)
-    joined = {
-        index: group for group in groups if all(positions[i] == 1 for i in group) for index in group
-    }
-
-    methods = []
-    for index, same in enumerate(recipes):
-        group = joined.get(index)
-        if not group:
-            methods.append(_Method(same, []))
-        elif index == min(group):
-            members = [record for i in group for record in recipes[i]]
-            options = [
-                GameInput(id=item_id, count=count or None, level=level or None)
-                for item_id, count, level in group.values()
-            ]
-            methods.append(_Method(members, options))
-    return methods
+        # Zero no lugar do que falta, que o jogo nunca usa, para poder ordenar.
+        inputs = sorted((entry.id, entry.count or 0, entry.level or 0) for entry in record.inputs)
+        groups[record.type, record.station, record.byproduct_of, tuple(inputs)].append(record)
+    return list(groups.values())

@@ -181,9 +181,9 @@ class RecipeTests(OfflineCase):
             "ids": ["0"], "type": "HEAT", "station": None, "byproductOf": None,
             "ingredients": [
                 {"id": COPPER, "name": "Cobre", "nameEn": "Copper", "iconUrl": MARKET_ICON.format(COPPER),
-                 "quantity": 5, "level": None, "alternatives": []},
+                 "quantity": 5, "level": None},
                 {"id": TIN, "name": "Estanho", "nameEn": None, "iconUrl": f"/items/{TIN}/icon",
-                 "quantity": 5, "level": None, "alternatives": []},
+                 "quantity": 5, "level": None},
             ],
         }])
 

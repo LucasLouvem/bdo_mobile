@@ -22,6 +22,17 @@ const card = {
   backgroundColor: colors.surface,
 } as const;
 
+// A linha de um ingrediente: cartão próprio na receita única, divisória dentro de um método.
+const ingredientRow = {
+  minHeight: sizes.ingredient,
+  paddingVertical: space.xxs,
+  paddingLeft: space.m,
+  paddingRight: space.m,
+  gap: space.m,
+  flexDirection: 'row',
+  alignItems: 'center',
+} as const;
+
 export const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   content: { ...centered, paddingTop: space.xl, paddingBottom: space.xxl, gap: layout.gap },
@@ -191,26 +202,28 @@ export const styles = StyleSheet.create({
   price: texts.price,
 
   // Receita
-  recipe: { gap: space.xs },
   // Colado ao título da seção.
-  firstRecipe: { marginTop: -space.m },
+  recipe: { gap: space.xs, marginTop: -space.m },
   recipeType: { ...texts.category, paddingHorizontal: layout.inset },
   ingredients: { gap: space.xxs, marginTop: space.xs },
-  ingredient: {
-    ...card,
+  ingredient: { ...card, ...ingredientRow },
+  ingredientInside: { ...ingredientRow, borderTopWidth: 1, borderColor: colors.divider },
+  ingredientName: texts.ingredient,
+  detail: texts.detail,
+  quantity: texts.ingredient,
+  methods: { gap: layout.gap },
+  method: { ...card, overflow: 'hidden' },
+  methodHeader: {
     minHeight: sizes.ingredient,
-    paddingVertical: space.xxs,
-    paddingLeft: space.m,
-    paddingRight: space.m,
+    paddingVertical: space.m,
+    paddingHorizontal: space.m,
     gap: space.m,
     flexDirection: 'row',
     alignItems: 'center',
   },
-  ingredientName: texts.ingredient,
-  detail: texts.detail,
-  quantity: texts.ingredient,
-  // Alinhado aos nomes, depois da imagem.
-  or: { ...texts.detail, marginLeft: space.m + sizes.ingredientImage + space.m },
+  methodMode: { ...texts.detail, color: colors.gold },
+  // O texto e o link já trazem o recuo de layout.inset.
+  methodLine: { paddingHorizontal: space.m - layout.inset },
 
   // Versões
   version: {

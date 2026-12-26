@@ -41,6 +41,8 @@ function api(url) {
   if (id === 999) return error(404, 'ITEM_NOT_FOUND')
   if (route.endsWith('/sources')) return [200, []]
   if (route.endsWith('/uses')) return [200, {total: 40, nextOffset: 30, items: page(4000, 30).map(i => ({...i, methods: [{type: 'HEAT', station: null}], quantity: 3, level: null}))}]
+  // Alguns itens têm vários métodos, que só trocam o último ingrediente.
+  if (route === '/items/1003/recipes') return [200, Array.from({length: 7}, (_, n) => ({ids: [`m${n}`], type: 'COOK', station: null, ingredients: [...page(3000, 2), item(3100 + n)].map(i => ({...i, quantity: 2}))}))]
   if (route.endsWith('/recipes')) return [200, [{ids: ['r'], type: 'COOK', station: null, ingredients: page(3000, 4).map(i => ({...i, quantity: 2}))}]]
   if (route.startsWith('/market/')) return [200, {...item(id), region: 'sa', enhancements: [price]}]
   if (route.startsWith('/items/')) return [200, {...item(id), category: 'Consumível', description: 'Efeitos: EXP de Saúde +75.',
@@ -247,6 +249,25 @@ const tests = {
     await run(`document.querySelector('a[href="/item/minerio-1000-1000"]').click()`)
     await until(`document.title==='Minério 1000 | Guia BDO'`)
     await run('history.back()'); await until(`document.title==='Guia BDO'`)
+  },
+  async 'Métodos: abrem por clique e teclado, e Voltar mantém o aberto e a posição'({visit, shows, run, click, key, until, size, send}) {
+    const heads = `[...document.querySelectorAll('[aria-expanded]')].filter(e=>e.getClientRects().length)`
+    const state = () => run(`${heads}.map(e=>e.getAttribute('aria-expanded')+' '+e.innerText.replace(/\\n+/g,' '))`)
+    await size(390, 600); await visit('/item/x-1003'); await shows('Método 1')
+    assert.deepEqual((await state()).slice(0, 2), ['false Método 1 Culinária com Poção 3100', 'false Método 2 Culinária com Madeira de Lei 3101'].map((line, n) => line.replace(/com .*/, `com ${item(3100 + n).name}`)))
+    await click('Método 2')
+    assert.match((await state())[1], /^true/)
+    await run(`${heads}[2].focus()`)
+    await key('Enter', 13, '\r'); assert.match((await state())[2], /^true/)
+    await key(' ', 32, ' '); assert.match((await state())[2], /^false/)
+    const top = `[...document.querySelectorAll('*')].find(e=>e.getClientRects().length&&e.scrollHeight>e.clientHeight+20&&getComputedStyle(e).overflowY==='auto').scrollTop`
+    await click(item(3101).name); await until(`location.pathname.endsWith('-3101')`); await shows('Item 3101')
+    // A rolagem que o clique deixou é a que Voltar tem de devolver.
+    await run('history.back()'); await until(`location.pathname==='/item/x-1003'`); await sleep(200)
+    assert.match((await state())[1], /^true/)
+    assert.ok(await run(top) > 100)
+    const link = await run(`(r=>r.top>=0&&r.bottom<=innerHeight)([...document.querySelectorAll('a')].find(a=>a.getClientRects().length&&a.innerText.startsWith('${item(3101).name}')).getBoundingClientRect())`)
+    assert.ok(link, 'O ingrediente tocado saiu da tela')
   },
   async 'O que dá para fazer: links de verdade, e Voltar retorna'({visit, shows, run, click, until}) {
     await visit('/item/x-1002'); await shows('O que dá para fazer'); await shows('usa 3')

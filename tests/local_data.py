@@ -10,7 +10,6 @@ import re
 import sys
 import unittest
 from collections import Counter, defaultdict
-from itertools import product
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import quote, urlsplit
@@ -149,21 +148,20 @@ class LocalData(unittest.TestCase):
             expected = {
                 (r["type"], r["station"], r["byproduct_of"], signature(json.loads(r["inputs"]))) for r in stored
             }
-            self.assertEqual({option for recipe in recipes for option in self.expand(recipe)}, expected)
-            refs = {ref["id"]: ref for r in recipes for i in r["ingredients"] for ref in (i, *i["alternatives"])}
+            shown = [self.shown(recipe) for recipe in recipes]
+            self.assertEqual((set(shown), len(shown)), (expected, len(expected)))
+            refs = {ref["id"]: ref for r in recipes for ref in r["ingredients"]}
             for item_id, ref in list(refs.items())[:25]:
                 opened += 1
                 info = self.ok(f"/items/{item_id}")
                 self.assertEqual((info["id"], info["name"]), (item_id, ref["name"] or "Item sem nome"))
         print("\nReceitas:", cards, "• ingredientes abertos:", opened)
 
-    def expand(self, recipe):
-        """As receitas do banco que o cartão representa."""
+    def shown(self, recipe):
+        """O método como no banco."""
         by = recipe["byproductOf"]
-        options = [[{**i, "id": x["id"], "count": i["quantity"]} for x in (i, *i["alternatives"])] for i in recipe["ingredients"]]
-        return {
-            (recipe["type"], recipe["station"], by and by["id"], signature(choice)) for choice in product(*options)
-        }
+        inputs = [{**i, "count": i["quantity"]} for i in recipe["ingredients"]]
+        return recipe["type"], recipe["station"], by and by["id"], signature(inputs)
 
     def test_uses(self):
         """Tudo que o banco diz que se faz com o item, sem faltar nem sobrar."""

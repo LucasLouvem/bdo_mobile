@@ -7,8 +7,9 @@ import { formatNumber } from './format';
 import { Icon } from './Icon';
 import { load, LOADING, type Loadable } from './loadable';
 import { fetchUses, type Recipe, type SearchItem, type Use, type UsesPage } from './market';
+import { methodName } from './methods';
 import { Failure, ItemImage, LinkButton, Loading } from './parts';
-import { methodName, toItem } from './Recipes';
+import { toItem } from './Recipes';
 import { styles } from './styles';
 import { sizes } from './theme';
 

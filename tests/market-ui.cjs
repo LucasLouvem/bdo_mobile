@@ -444,7 +444,9 @@ test('Quantidade desconhecida nunca vira número, e o aprimoramento fica junto d
   await openBronze(t,{[`/items/${BRONZE}/recipes`]:[200,[
     recipe(BRONZE,uses(COPPER,null),uses(ORE,null)),
     {...recipe(BRONZE,{...uses(COPPER,1),level:3},uses(ORE,2)),ids:['b'],type:'COOK'}]]})
-  assert.match(shown(),/Aquecimento Quantidade não informada Fragmento do Cobre Copper Shard Minério de Cobre Copper Ore Culinária/)
+  await tap(/^Método 1/)
+  await tap(/^Método 2/)
+  assert.match(shown(),/Aquecimento Quantidade não informada Fragmento do Cobre Copper Shard Minério de Cobre Copper Ore Método 2/)
   assert.match(shown(),/Culinária Fragmento do Cobre Copper Shard Aprimoramento \+3 1× Minério de Cobre Copper Ore 2×/)
   assert.doesNotMatch(shown(),/null|NaN/)
 })
@@ -505,13 +507,104 @@ test('Aviso de projeto de fãs fica no fim da lista do início e no fim da ficha
   assert.doesNotMatch(shown(),notice)
 })
 
-test('Muitas receitas ficam recolhidas',async t=>{
-  const many=Array.from({length:25},(_,n)=>({...recipe(BRONZE,uses(COPPER,n+100)),ids:['r'+n]}))
-  await openBronze(t,{[`/items/${BRONZE}/recipes`]:[200,many]})
-  const count=()=>all('Pressable').filter(b=>/Fragmento do Cobre/.test(text(b))).length
-  assert.equal(count(),3)
-  await tap(/Mostrar todas as 25 receitas/)
-  assert.equal(count(),25)
+// DEV-023: cada receita é um método, que abre e fecha.
+const RECIPES=`/items/${BRONZE}/recipes`
+const PLACE='Fragmento do Cobre'
+const heads=()=>all('Pressable').filter(b=>/^Método \d/.test(text(b)))
+const closedTexts=()=>heads().map(b=>text(b))
+const expanded=()=>heads().map(b=>b.props['aria-expanded'])
+const other=(n,name)=>({id:59200+n,name,nameEn:null,iconUrl:null})
+const method=(n,ingredients,extra={})=>({ids:['m'+n],type:'COOK',station:null,ingredients,...extra})
+const [SALT,OIL,FAT]=[other(1,'Sal'),other(2,'Óleo Azul'),other(3,'Banha')]
+const need=(item,quantity,level=null)=>({...item,quantity,level})
+
+test('Métodos começam fechados, abrem e fecham em separado, e dizem o que os distingue',async t=>{
+  await openBronze(t,{[RECIPES]:[200,[method(1,[need(SALT,1),need(OIL,6)]),method(2,[need(SALT,1),need(FAT,6)])]]})
+  assert.deepEqual(closedTexts(),['Método 1 Culinária com Óleo Azul','Método 2 Culinária com Banha'])
+  assert.deepEqual(expanded(),[false,false])
+  assert.doesNotMatch(shown(),/Sal|\bou\b/)
+  await tap(/^Método 2/)
+  assert.deepEqual(expanded(),[false,true])
+  assert.match(shown(),/Método 2 Culinária com Banha Sal 1× Banha 6×/)
+  await tap(/^Método 1/)
+  assert.deepEqual(expanded(),[true,true])
+  await tap(/^Método 2/)
+  assert.deepEqual(expanded(),[true,false])
+  assert.match(shown(),/Método 1 Culinária com Óleo Azul Sal 1× Óleo Azul 6× Método 2/)
+  noIdsHere()
+})
+
+test('Método aberto: seta própria, para baixo e para cima',async t=>{
+  await openBronze(t,{[RECIPES]:[200,[method(1,[need(OIL,1)]),method(2,[need(FAT,1)])]]})
+  const icons=()=>heads().map(b=>b.findAll(n=>n.type==='Image').map(n=>n.props.testID))
+  assert.deepEqual(icons(),[['icone-expandir'],['icone-expandir']])
+  await tap(/^Método 1/)
+  assert.deepEqual(icons(),[['icone-recolher'],['icone-expandir']])
+  const turns=name=>ui.root.findAll(n=>n.type==='Image'&&n.props.testID===name)[0].props.style
+  assert.notDeepEqual(turns('icone-expandir'),turns('icone-seta'))
+  assert.notDeepEqual(turns('icone-expandir'),turns('icone-recolher'))
+})
+
+test('Uma só receita aparece aberta, sem Método 1 nem botão',async t=>{
+  await openBronze(t)
+  assert.match(shown(),/Receita Aquecimento Fragmento do Cobre Copper Shard 5×/)
+  assert.doesNotMatch(shown(),/Método/)
+})
+
+test('O que distingue só aparece quando o modo se repete',async t=>{
+  const cases=[
+    [[method(1,[need(OIL,1)]),method(2,[need(FAT,1)],{type:'HEAT'})],
+      ['Método 1 Culinária','Método 2 Aquecimento']],
+    [[method(1,[need(OIL,1)],{type:'HOUSE',station:'Forja'}),method(2,[need(FAT,1)],{type:'HOUSE',station:'Moinho'}),
+      method(3,[need(FAT,1)],{type:'HOUSE',station:'Forja'})],
+      ['Método 1 Forja com Óleo Azul','Método 2 Moinho','Método 3 Forja com Banha']],
+    // Só a quantidade, só o aprimoramento, e a quantidade que o jogo não informa.
+    [[method(1,[need(OIL,5),need(SALT,1)]),method(2,[need(OIL,1200),need(SALT,1)]),method(3,[need(OIL,null),need(SALT,1)])],
+      ['Método 1 Culinária com 5× Óleo Azul','Método 2 Culinária com 1.200× Óleo Azul','Método 3 Culinária com Óleo Azul em quantidade não informada']],
+    [[method(1,[need(OIL,1,2)]),method(2,[need(OIL,1,3)])],
+      ['Método 1 Culinária com Óleo Azul +2','Método 2 Culinária com Óleo Azul +3']],
+    // Um ingrediente a mais, e dois métodos com o mesmo ingrediente próprio em quantidade diferente.
+    [[method(1,[need(SALT,1)]),method(2,[need(SALT,1),need(OIL,1)])],
+      ['Método 1 Culinária só com os ingredientes em comum','Método 2 Culinária com Óleo Azul']],
+    [[method(1,[need(SALT,1),need(OIL,1)]),method(2,[need(SALT,1),need(OIL,2)]),method(3,[need(SALT,1),need(FAT,1)])],
+      ['Método 1 Culinária com 1× Óleo Azul','Método 2 Culinária com 2× Óleo Azul','Método 3 Culinária com Banha']],
+    // O mesmo ingrediente próprio, e a diferença em um que todos têm.
+    [[method(1,[need(SALT,1),need(OIL,1)]),method(2,[need(SALT,9),need(OIL,1)]),method(3,[need(SALT,1),need(FAT,1)])],
+      ['Método 1 Culinária com 1× Sal, Óleo Azul','Método 2 Culinária com 9× Sal, Óleo Azul','Método 3 Culinária com Banha']],
+  ]
+  for(const [recipes,titles] of cases){
+    await openBronze(t,{[RECIPES]:[200,recipes]})
+    assert.deepEqual(closedTexts(),titles)
+    await act(async()=>ui.unmount())
+  }
+})
+
+test('O que distingue fica em uma linha',async t=>{
+  await openBronze(t,{[RECIPES]:[200,[method(1,[need(OIL,1)]),method(2,[need(FAT,1)])]]})
+  const line=all('Text').find(n=>n.children.join('')==='com Banha')
+  assert.equal(line.props.numberOfLines,1)
+})
+
+test('Mostra 5 métodos; os outros entram sem mudar o número nem fechar o que está aberto',async t=>{
+  const many=Array.from({length:74},(_,n)=>method(n,[need(OIL,n+1)]))
+  await openBronze(t,{[RECIPES]:[200,many]})
+  assert.equal(heads().length,5)
+  await tap(/^Método 2 /)
+  await tap(/^Mostrar todos os 74 métodos$/)
+  assert.equal(heads().length,74)
+  assert.deepEqual(expanded().flatMap((open,n)=>open?[n]:[]),[1])
+  assert.match(closedTexts()[73],/^Método 74 Culinária com 74× Óleo Azul$/)
+  assert.doesNotMatch(shown(),/Mostrar todos os/)
+})
+
+test('Voltar de um ingrediente encontra o método aberto',async t=>{
+  await openBronze(t,{[RECIPES]:[200,[method(1,[need(OIL,1)]),method(2,[uses(COPPER,3)])]]})
+  await tap(/^Método 2/)
+  await tap(/^Fragmento do Cobre/)
+  assert.equal(title(),PLACE)
+  await tap(/^Voltar$/)
+  assert.deepEqual(expanded(),[false,true])
+  assert.match(shown(),/Fragmento do Cobre Copper Shard 3×/)
 })
 
 test('Versões mostram só diferenças reais',async t=>{
@@ -554,13 +647,7 @@ test('App não grava nada no aparelho',()=>{
 test('Receita de oficina mostra o nome da oficina; sem ele, só Oficina',async t=>{
   const workshop=(n,station)=>({...recipe(BRONZE,uses(COPPER,n)),ids:['w'+n],type:'HOUSE',station})
   await openBronze(t,{[`/items/${BRONZE}/recipes`]:[200,[workshop(1,'Oficina de Minérios'),workshop(2,null)]]})
-  assert.match(shown(),/Receita Oficina de Minérios Fragmento do Cobre.* 1× Oficina Fragmento do Cobre.* 2×/)
-})
-
-test('Só a mesma oficina é numerada',async t=>{
-  const list=['Forja','Oficina de Minérios','Forja'].map((station,n)=>({...recipe(BRONZE,uses(COPPER,n+1)),ids:['w'+n],type:'HOUSE',station}))
-  await openBronze(t,{[`/items/${BRONZE}/recipes`]:[200,list]})
-  assert.match(shown(),/Forja 1 .*Oficina de Minérios Fragmento.*Forja 2 /)
+  assert.deepEqual(closedTexts(),['Método 1 Oficina de Minérios','Método 2 Oficina'])
 })
 
 test('Cada tipo de fabricação tem nome em português',async t=>{
@@ -570,7 +657,7 @@ test('Cada tipo de fabricação tem nome em português',async t=>{
     ROYALGIFT_COOK:'Culinária Imperial',ROYALGIFT_ALCHEMY:'Alquimia Imperial',NEW_TYPE:'Produção'}
   const recipes=Object.keys(labels).map(type=>({...recipe(BRONZE,uses(COPPER,1)),ids:[type],type}))
   await openBronze(t,{[`/items/${BRONZE}/recipes`]:[200,recipes]})
-  await tap(/Mostrar todas/)
+  await tap(/Mostrar todos os/)
   const titles=all('Text').map(n=>n.children.join(''))
   for(const [type,label] of Object.entries(labels)){
     assert.ok(titles.includes(label),type)
@@ -592,11 +679,13 @@ test('Principal e subproduto se abrem na mesma pilha, em ciclo',async t=>{
   assert.match(shown(),/Subprodutos.*Fragmento do Cobre/)
   await tap(/^Fragmento do Cobre/)
   assert.equal(title(),'Fragmento do Cobre')
-  assert.equal(shown().match(/Subproduto de Barra de Bronze/g).length,1)
+  // Visível com o método fechado; aberto, leva ao principal.
+  assert.deepEqual(closedTexts(),['Método 1 Aquecimento Subproduto de Barra de Bronze','Método 2 Moagem'])
   assert.doesNotMatch(shown(),/Subprodutos/)
-  assert.match(shown(),/Subproduto de Barra de Bronze.*Minério de Cobre.*Moagem.*Minério de Cobre/)
   noIdsHere()
-  await tap(/^Subproduto de Barra de Bronze/)
+  await tap(/^Método 1/)
+  assert.match(shown(),/Método 1 Aquecimento Subproduto de Barra de Bronze Abrir Barra de Bronze Minério de Cobre.*Método 2 Moagem/)
+  await tap(/^Abrir Barra de Bronze$/)
   assert.equal(title(),'Barra de Bronze')
   calls.length=0
   for(const name of ['Fragmento do Cobre','Barra de Bronze']){
@@ -958,33 +1047,6 @@ test('Modal acessível',async t=>{
     assert.ok(style.minHeight>=48)
     assert.equal(button.props.accessibilityRole,'button')
   }
-})
-
-// DEV-012: opções de um ingrediente.
-test('Opções do ingrediente ficam em um cartão, e cada uma abre a própria ficha',async t=>{
-  const options={...recipe(BRONZE,{...uses(COPPER,6),alternatives:[row(ORE)]},uses(BRONZE,2)),type:'COOK'}
-  await openBronze(t,{[`/items/${BRONZE}/recipes`]:[200,[options]]})
-  assert.match(shown(),/Culinária Fragmento do Cobre Copper Shard 6× ou Minério de Cobre Copper Ore 6× Barra de Bronze/)
-  assert.doesNotMatch(shown(),/Culinária 1/)
-  noIdsHere()
-  for(const name of ['Fragmento do Cobre','Minério de Cobre']){
-    await tap(new RegExp('^'+name))
-    assert.equal(title(),name)
-    await tap(/^Voltar/)
-    assert.equal(title(),'Barra de Bronze')
-  }
-})
-
-test('Cartões do mesmo tipo são numerados; tipo único não',async t=>{
-  const list=['COOK','HEAT','COOK'].map((type,n)=>({...recipe(BRONZE,uses(COPPER,n+1)),ids:['r'+n],type}))
-  await openBronze(t,{[`/items/${BRONZE}/recipes`]:[200,list]})
-  assert.match(shown(),/Culinária 1 .*Aquecimento Fragmento.*Culinária 2 /)
-})
-
-test('Opções fora do formato são recusadas',async t=>{
-  const broken=recipe(BRONZE,{...uses(COPPER,1),alternatives:[{id:'x'}]})
-  await openBronze(t,{[`/items/${BRONZE}/recipes`]:[200,[broken]]})
-  assert.match(shown(),/Receita indisponível/)
 })
 
 // DEV-022: o que dá para fazer com o item.

@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { EnhancementCard, ItemFacts } from './Facts';
@@ -11,9 +10,6 @@ import { ItemSources } from './Sources';
 import { styles } from './styles';
 import { isIngredient, ItemUses } from './Uses';
 import { Versions } from './Versions';
-
-// Há item com 25 receitas; além disto, ficam recolhidas.
-const RECIPES_SHOWN = 3;
 
 export function ItemDetail({
   sheet: { item, info, sources, recipes, uses, byproducts, market },
@@ -38,8 +34,6 @@ export function ItemDetail({
   const { nameEn } = details ?? item;
   // Em um link direto, o nome só chega com a ficha.
   const name = (details ?? item).name || (info.status === 'error' ? 'Item sem nome' : '');
-  const [allRecipes, setAllRecipes] = useState(false);
-  const recipeCount = allRecipes ? Infinity : RECIPES_SHOWN;
   const { sheetInColumns, stacked, sheetImage } = useLayout();
   const part = sheetInColumns ? styles.sheetColumn : styles.part;
   return (
@@ -102,8 +96,6 @@ export function ItemDetail({
           {recipes.status === 'success' && (
             <RecipeList
               recipes={recipes.value}
-              shown={recipeCount}
-              onShowAll={() => setAllRecipes(true)}
               onOpen={onOpen}
             />
           )}
