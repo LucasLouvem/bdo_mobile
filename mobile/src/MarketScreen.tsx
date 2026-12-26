@@ -1,110 +1,239 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  FlatList,
   Keyboard,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
+  type FlatListInstance,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { fetchMarketItem, MarketError, parseItemId, type Enhancement, type MarketItem } from './market';
+import {
+  fetchMarketItem,
+  MarketError,
+  MAX_QUERY_LENGTH,
+  searchItems,
+  type Enhancement,
+  type SearchItem,
+} from './market';
+
+// A API devolve todos os resultados; a lista cresce de página em página.
+const PAGE_SIZE = 30;
 
 type State =
   | { status: 'idle' }
+  | { status: 'searching' }
+  | { status: 'searchError'; message: string }
+  | { status: 'results'; results: SearchItem[]; visible: number }
+  | { status: 'detail'; list: ListState; item: SearchItem; detail: Detail };
+
+type ListState = Extract<State, { status: 'results' }>;
+
+type Detail =
   | { status: 'loading' }
   | { status: 'error'; message: string }
-  | { status: 'success'; item: MarketItem };
+  | { status: 'success'; enhancements: Enhancement[] };
 
 export default function MarketScreen() {
-  const [text, setText] = useState('');
+  const [query, setQuery] = useState('');
   const [state, setState] = useState<State>({ status: 'idle' });
-  const loading = state.status === 'loading';
+  const scroll = useRef<FlatListInstance>(null);
+  // Só a ação mais recente pode mudar a tela; respostas antigas são ignoradas.
+  const lastAction = useRef(0);
+  const searching = state.status === 'searching';
+
+  function show(next: State) {
+    lastAction.current += 1;
+    setState(next);
+    scroll.current?.scrollToOffset({ offset: 0, animated: false });
+    return lastAction.current;
+  }
 
   async function search() {
-    if (loading) return;
-    const id = parseItemId(text);
-    if (id === null) {
-      setState({ status: 'error', message: 'Digite um ID válido, só com números. Exemplo: 16001.' });
+    if (searching) return;
+    const name = query.trim();
+    if (!name) {
+      show({ status: 'searchError', message: 'Digite o nome de um item para buscar.' });
       return;
     }
     Keyboard.dismiss();
-    setState({ status: 'loading' });
+    const action = show({ status: 'searching' });
+    let next: State;
     try {
-      setState({ status: 'success', item: await fetchMarketItem(id) });
+      next = { status: 'results', results: await searchItems(name), visible: PAGE_SIZE };
     } catch (error) {
-      setState({
-        status: 'error',
-        message: error instanceof MarketError ? error.message : 'Algo deu errado. Tente de novo.',
-      });
+      next = { status: 'searchError', message: errorMessage(error) };
+    }
+    if (action === lastAction.current) setState(next);
+  }
+
+  async function select(item: SearchItem, list: ListState) {
+    Keyboard.dismiss();
+    const action = show({ status: 'detail', list, item, detail: { status: 'loading' } });
+    let detail: Detail;
+    try {
+      const { enhancements } = await fetchMarketItem(item.id);
+      detail = { status: 'success', enhancements };
+    } catch (error) {
+      detail = { status: 'error', message: errorMessage(error) };
+    }
+    if (action === lastAction.current) setState({ status: 'detail', list, item, detail });
+  }
+
+  const list = state.status === 'results' ? state : null;
+
+  function showMore() {
+    if (list && list.visible < list.results.length) {
+      setState({ ...list, visible: list.visible + PAGE_SIZE });
     }
   }
 
+  const header = (
+    <View style={styles.header}>
+      <Text style={styles.title} accessibilityRole="header">
+        Mercado Central
+      </Text>
+      <Text style={styles.muted}>Consulte preços e estoque da América do Sul pelo nome do item.</Text>
+
+      <Text style={styles.label}>Nome do item</Text>
+      <View style={styles.form}>
+        <TextInput
+          style={styles.input}
+          value={query}
+          onChangeText={setQuery}
+          onSubmitEditing={search}
+          placeholder="Em português ou inglês"
+          placeholderTextColor={colors.muted}
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="search"
+          maxLength={MAX_QUERY_LENGTH}
+          editable={!searching}
+          accessibilityLabel="Nome do item, em português ou inglês"
+        />
+        <Pressable
+          style={({ pressed }) => [styles.button, (pressed || searching) && styles.dimmed]}
+          onPress={search}
+          disabled={searching}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: searching, busy: searching }}
+        >
+          <Text style={styles.buttonText}>Buscar</Text>
+        </Pressable>
+      </View>
+
+      <View accessibilityLiveRegion="polite" style={styles.result}>
+        {searching && <Loading label="Buscando itens" />}
+        {state.status === 'searchError' && <ErrorText message={state.message} />}
+        {list && <Text style={styles.message}>{resultsMessage(list.results.length)}</Text>}
+        {state.status === 'detail' && (
+          <ItemDetail item={state.item} detail={state.detail} onBack={() => show(state.list)} />
+        )}
+      </View>
+    </View>
+  );
+
   return (
     <SafeAreaView style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={styles.title} accessibilityRole="header">
-          Mercado Central
-        </Text>
-        <Text style={styles.muted}>Consulte preços e estoque da América do Sul pelo ID do item.</Text>
-
-        <Text style={styles.label}>ID do item</Text>
-        <View style={styles.form}>
-          <TextInput
-            style={styles.input}
-            value={text}
-            onChangeText={setText}
-            onSubmitEditing={search}
-            placeholder="Ex.: 16001"
-            placeholderTextColor={colors.muted}
-            keyboardType="number-pad"
-            returnKeyType="search"
-            maxLength={10}
-            editable={!loading}
-            accessibilityLabel="ID do item"
-          />
-          <Pressable
-            style={({ pressed }) => [styles.button, (pressed || loading) && styles.dimmed]}
-            onPress={search}
-            disabled={loading}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: loading, busy: loading }}
-          >
-            <Text style={styles.buttonText}>Consultar</Text>
-          </Pressable>
-        </View>
-
-        <View accessibilityLiveRegion="polite" style={styles.result}>
-          {loading && (
-            <ActivityIndicator color={colors.accent} size="large" accessibilityLabel="Consultando" />
-          )}
-          {state.status === 'error' && (
-            <Text style={styles.error} accessibilityRole="alert">
-              {state.message}
-            </Text>
-          )}
-          {state.status === 'success' && <ItemResult item={state.item} />}
-        </View>
-      </ScrollView>
+      <FlatList
+        ref={scroll}
+        data={list ? list.results.slice(0, list.visible) : []}
+        keyExtractor={(item) => String(item.id)}
+        renderItem={({ item }) => (
+          <ResultRow item={item} onPress={() => list && select(item, list)} />
+        )}
+        ListHeaderComponent={header}
+        ListFooterComponent={
+          list && list.visible < list.results.length ? (
+            <Pressable
+              style={({ pressed }) => [styles.link, pressed && styles.dimmed]}
+              onPress={showMore}
+              accessibilityRole="button"
+            >
+              <Text style={styles.linkText}>
+                Mostrar mais ({formatNumber(list.results.length - list.visible)} restantes)
+              </Text>
+            </Pressable>
+          ) : undefined
+        }
+        onEndReached={showMore}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      />
     </SafeAreaView>
   );
 }
 
-function ItemResult({ item }: { item: MarketItem }) {
+function resultsMessage(count: number): string {
+  if (count === 0) {
+    return 'Nenhum item encontrado com esse nome. Confira a escrita ou use só parte do nome.';
+  }
+  return count === 1
+    ? '1 item encontrado. Toque nele para ver preços e estoque.'
+    : `${formatNumber(count)} itens encontrados. Toque em um para ver preços e estoque.`;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof MarketError ? error.message : 'Algo deu errado. Tente de novo.';
+}
+
+function Loading({ label }: { label: string }) {
+  return <ActivityIndicator color={colors.accent} size="large" accessibilityLabel={label} />;
+}
+
+function ErrorText({ message }: { message: string }) {
+  return (
+    <Text style={styles.error} accessibilityRole="alert">
+      {message}
+    </Text>
+  );
+}
+
+function ResultRow({ item, onPress }: { item: SearchItem; onPress: () => void }) {
+  return (
+    <Pressable
+      style={({ pressed }) => [styles.option, pressed && styles.dimmed]}
+      onPress={onPress}
+      accessibilityRole="button"
+    >
+      <Text style={styles.cardTitle}>{item.name}</Text>
+      {item.nameEn !== item.name && <Text style={styles.muted}>{item.nameEn}</Text>}
+    </Pressable>
+  );
+}
+
+function ItemDetail({
+  item,
+  detail,
+  onBack,
+}: {
+  item: SearchItem;
+  detail: Detail;
+  onBack: () => void;
+}) {
   return (
     <>
+      <Pressable
+        style={({ pressed }) => [styles.link, pressed && styles.dimmed]}
+        onPress={onBack}
+        accessibilityRole="button"
+      >
+        <Text style={styles.linkText}>Voltar aos resultados</Text>
+      </Pressable>
       <View>
         <Text style={styles.itemName} accessibilityRole="header">
-          {item.name ?? 'Item sem nome'}
+          {item.name}
         </Text>
-        <Text style={styles.muted}>ID {item.id}</Text>
+        {item.nameEn !== item.name && <Text style={styles.muted}>{item.nameEn}</Text>}
       </View>
-      {item.enhancements.map((entry) => (
-        <EnhancementCard key={entry.sid} entry={entry} />
-      ))}
+      {detail.status === 'loading' && <Loading label="Carregando preços" />}
+      {detail.status === 'error' && <ErrorText message={detail.message} />}
+      {detail.status === 'success' &&
+        detail.enhancements.map((entry) => <EnhancementCard key={entry.sid} entry={entry} />)}
     </>
   );
 }
@@ -159,7 +288,8 @@ const colors = {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  content: { padding: 20, gap: 8 },
+  content: { padding: 20, gap: 12 },
+  header: { gap: 8 },
   title: { color: colors.text, fontSize: 28, fontWeight: '700' },
   muted: { color: colors.muted, fontSize: 15 },
   label: { color: colors.text, fontSize: 15, fontWeight: '600', marginTop: 16 },
@@ -187,6 +317,17 @@ const styles = StyleSheet.create({
   buttonText: { color: colors.background, fontSize: 16, fontWeight: '700' },
   result: { marginTop: 16, gap: 12 },
   error: { color: colors.error, fontSize: 16 },
+  message: { color: colors.text, fontSize: 16 },
+  option: {
+    minHeight: 48,
+    padding: 16,
+    gap: 4,
+    justifyContent: 'center',
+    borderRadius: 12,
+    backgroundColor: colors.surface,
+  },
+  link: { minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start' },
+  linkText: { color: colors.accent, fontSize: 16, fontWeight: '600' },
   itemName: { color: colors.text, fontSize: 22, fontWeight: '700' },
   card: { padding: 16, gap: 10, borderRadius: 12, backgroundColor: colors.surface },
   cardTitle: { color: colors.text, fontSize: 17, fontWeight: '700' },

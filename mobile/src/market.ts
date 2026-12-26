@@ -18,7 +18,15 @@ export type MarketItem = {
   enhancements: Enhancement[];
 };
 
-const MAX_ITEM_ID = 2_147_483_647;
+export type SearchItem = {
+  id: number;
+  name: string;
+  nameEn: string;
+};
+
+/** Limite do GET /search. */
+export const MAX_QUERY_LENGTH = 100;
+
 // Maior que os 8 s da API, para que o erro dela chegue antes do nosso.
 const TIMEOUT_MS = 12_000;
 
@@ -30,8 +38,8 @@ const TIMEOUT_MESSAGE = 'A consulta demorou demais. Tente de novo.';
 const GENERIC_MESSAGE = 'Algo deu errado na consulta. Tente de novo em instantes.';
 
 const MESSAGES: Record<string, string> = {
-  INVALID_ITEM_ID: 'Esse ID não é válido. Confira o número e tente de novo.',
-  ITEM_NOT_FOUND: 'Nenhum item com esse ID é vendido no mercado.',
+  INVALID_QUERY: 'Digite o nome de um item para buscar.',
+  ITEM_NOT_FOUND: 'Este item não é negociado no Mercado Central.',
   UPSTREAM_TIMEOUT: 'O mercado demorou demais para responder. Tente de novo.',
   UPSTREAM_RATE_LIMITED: 'Muitas consultas ao mercado. Aguarde um pouco e tente de novo.',
   UPSTREAM_UNAVAILABLE: 'O mercado está indisponível agora. Tente de novo em instantes.',
@@ -41,27 +49,28 @@ const MESSAGES: Record<string, string> = {
 /** Erro cuja mensagem pode ser mostrada ao usuário. */
 export class MarketError extends Error {}
 
-export function parseItemId(text: string): number | null {
-  const trimmed = text.trim();
-  if (!/^\d+$/.test(trimmed)) return null;
-  const id = Number(trimmed);
-  return id >= 1 && id <= MAX_ITEM_ID ? id : null;
+export function searchItems(query: string): Promise<SearchItem[]> {
+  return request(`/search?q=${encodeURIComponent(query)}`, isSearchResult);
 }
 
-export async function fetchMarketItem(id: number): Promise<MarketItem> {
+export function fetchMarketItem(id: number): Promise<MarketItem> {
+  return request(`/market/${id}`, isMarketItem);
+}
+
+async function request<T>(path: string, isValid: (body: unknown) => body is T): Promise<T> {
   const baseUrl = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '');
   if (!baseUrl || !API_URL_PATTERN.test(baseUrl)) throw new MarketError(CONFIG_MESSAGE);
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    const response = await fetch(`${baseUrl}/market/${id}`, { signal: controller.signal });
+    const response = await fetch(`${baseUrl}${path}`, { signal: controller.signal });
     const body: unknown = await response.json().catch((error: unknown) => {
       if (controller.signal.aborted) throw error;
       return null;
     });
     if (!response.ok) throw new MarketError(MESSAGES[errorCode(body)] ?? GENERIC_MESSAGE);
-    if (!isMarketItem(body)) throw new MarketError(GENERIC_MESSAGE);
+    if (!isValid(body)) throw new MarketError(GENERIC_MESSAGE);
     return body;
   } catch (error) {
     if (error instanceof MarketError) throw error;
@@ -107,5 +116,18 @@ function isMarketItem(value: unknown): value is MarketItem {
     (value.name === null || typeof value.name === 'string') &&
     Array.isArray(value.enhancements) &&
     value.enhancements.every(isEnhancement)
+  );
+}
+
+function isSearchResult(value: unknown): value is SearchItem[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (item) =>
+        isRecord(item) &&
+        typeof item.id === 'number' &&
+        typeof item.name === 'string' &&
+        typeof item.nameEn === 'string',
+    )
   );
 }

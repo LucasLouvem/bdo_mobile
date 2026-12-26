@@ -1,6 +1,8 @@
 # BDO Companion (mobile)
 
-App em React Native, Expo SDK 58 e TypeScript. Tem uma tela, em português, que consulta um item do mercado central (SA) pelo ID.
+App em React Native, Expo SDK 58 e TypeScript. Tem uma tela, em português, que consulta itens do mercado central (SA) pelo nome.
+
+O usuário digita o nome em português ou inglês, toca em Buscar, escolhe um item da lista e vê preços e estoque. O ID do item só circula entre o app e a API: não aparece na tela nem é pedido ao usuário.
 
 ## Executar
 
@@ -29,9 +31,13 @@ O `overrides` do `package.json` usa `minimatch` 11 no `@expo/fingerprint`, porqu
 
 ## Estrutura
 
-- `src/MarketScreen.tsx`: tela e seus estados (inicial, carregando, erro, resultado).
-- `src/market.ts`: validação do ID, chamada `GET /market/{id}`, validação da resposta e mensagens de erro.
+- `src/MarketScreen.tsx`: tela e seus estados (inicial, buscando, erro, lista de resultados, detalhes do item).
+- `src/market.ts`: chamadas `GET /search` e `GET /market/{id}`, validação da URL e das respostas e mensagens de erro.
 
 O contrato da API está em [`../api/README.md`](../api/README.md#contratos). O app escolhe a mensagem pelo `error.code` e desiste após 12 segundos, mais que os 8 da API, para que o erro dela chegue primeiro.
 
 O alvo é Android e iOS. A versão web serve para validar a interface durante o desenvolvimento.
+
+A API devolve todos os resultados, e a tela os mostra de 30 em 30: ao chegar ao fim da lista ou ao tocar em Mostrar mais. A lista inclui itens que não são negociados no mercado; ao abrir um deles, o app avisa.
+
+Itens diferentes podem ter nomes iguais nos dois idiomas; nesse caso aparecem como linhas iguais, com os negociáveis primeiro.
