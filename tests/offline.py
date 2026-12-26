@@ -61,21 +61,23 @@ class Sources:
         self.prices = {}
         self.down = {}
         self.calls = []
+        # Só a bdodb.wiki tem limite de pedidos simultâneos; Arsha e Velia não entram na conta.
         self.active = self.peak = 0
         self.delay = 0
         # Hosts que não respondem enquanto estiverem aqui.
         self.stuck = set()
 
     async def __call__(self, request):
-        self.active += 1
-        self.peak = max(self.peak, self.active if request.url.host == "bdodb.wiki" else 0)
+        wiki = request.url.host == "bdodb.wiki"
+        self.active += wiki
+        self.peak = max(self.peak, self.active)
         try:
             await asyncio.sleep(self.delay)
             while request.url.host in self.stuck:
                 await asyncio.sleep(0.005)
             return self.respond(request)
         finally:
-            self.active -= 1
+            self.active -= wiki
 
     def respond(self, request):
         url = request.url

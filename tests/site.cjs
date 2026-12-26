@@ -245,14 +245,14 @@ const tests = {
 }
 
 async function main() {
-  let root = process.env.SITE_DIR
-  if (!root) {
-    root = path.join(temp, 'site')
+  const root = process.env.SITE_DIR ?? path.join(temp, 'site')
+  const site = server(root)
+  // Antes de exportar, para avisar logo se a porta estiver ocupada.
+  await new Promise((resolve, reject) => site.once('error', reject).listen(PORT, '127.0.0.1', resolve))
+  if (!process.env.SITE_DIR) {
     execFileSync('npx', ['expo', 'export', '--platform', 'web', '--clear', '--output-dir', root],
       {cwd: MOBILE, env: {...process.env, EXPO_PUBLIC_API_URL: `${SITE}/api`}, stdio: ['ignore', 'ignore', 'inherit']})
   }
-  const site = server(root)
-  await new Promise((resolve, reject) => site.once('error', reject).listen(PORT, '127.0.0.1', resolve))
   const {chrome, debug} = await startChrome()
   let failed = 0
   try {
@@ -277,4 +277,10 @@ async function main() {
   }
   process.exitCode = failed ? 1 : 0
 }
-main().catch(error => { console.error(error); process.exitCode = 1 })
+main().catch(error => {
+  fs.rmSync(temp, {recursive: true, force: true})
+  console.error(error.code === 'EADDRINUSE'
+    ? `A porta ${PORT} está ocupada. Outro npm run test:site deve estar em andamento: espere ele terminar e tente de novo.`
+    : error)
+  process.exit(1)
+})
