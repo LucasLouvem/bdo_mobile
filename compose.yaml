@@ -1,0 +1,28 @@
+# Banco de desenvolvimento. Mesma versão e mesma ordenação de texto da produção no Neon.
+name: bdo-mobile
+
+services:
+  db:
+    image: postgres:18.7-trixie
+    container_name: bdo-mobile-db
+    environment:
+      POSTGRES_USER: bdo
+      POSTGRES_DB: bdo
+      POSTGRES_PASSWORD: ${BDO_DB_PASSWORD:?copie .env.example para .env e preencha}
+      BDO_READER_PASSWORD: ${BDO_READER_PASSWORD:?copie .env.example para .env e preencha}
+      BDO_API_PASSWORD: ${BDO_API_PASSWORD:?copie .env.example para .env e preencha}
+      POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=C.UTF-8 --locale-provider=builtin --builtin-locale=C.UTF-8
+      TZ: GMT
+    ports:
+      - "127.0.0.1:${BDO_DB_PORT:-5433}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql
+      - ./docker/init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "bdo", "-d", "bdo"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  db-data:

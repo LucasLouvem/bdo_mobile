@@ -1,0 +1,3 @@
+# Os módulos da API são importados sem prefixo, como na Vercel.
+src = ["api"]
+extend-exclude = ["api/.venv"]

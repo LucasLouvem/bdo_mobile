@@ -1,0 +1,57 @@
+{
+  "expo": {
+    "name": "Guia BDO",
+    "slug": "guia-bdo",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "backgroundColor": "#0d0d0d",
+    "web": {
+      "output": "single",
+      "lang": "pt-BR",
+      "backgroundColor": "#0d0d0d",
+      "themeColor": "#0d0d0d"
+    },
+    "plugins": [
+      [
+        "expo-router",
+        {
+          "sitemap": false,
+          "asyncRoutes": {
+            "web": false
+          }
+        }
+      ],
+      [
+        "expo-font",
+        {
+          "fonts": [
+            "./assets/fonts/RedditSans-Regular.ttf",
+            "./assets/fonts/RedditSans-Medium.ttf",
+            "./assets/fonts/RedditSans-Bold.ttf"
+          ]
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#0d0d0d"
+        }
+      ]
+    ],
+    "scheme": "guia-bdo"
+  }
+}

@@ -1,4 +1,4 @@
 interface:
   display_name: "Tester Codex"
-  short_description: "BDO Companion — autoria de testes e validação independente"
-  default_prompt: "Use $bdo-tester para retomar sua tarefa no BDO Companion."
+  short_description: "Guia BDO — autoria de testes e validação independente"
+  default_prompt: "Use $bdo-tester para retomar sua tarefa no Guia BDO."
