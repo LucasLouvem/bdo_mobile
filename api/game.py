@@ -4,14 +4,16 @@ import gzip
 import json
 import logging
 import zlib
-from collections.abc import Awaitable, Callable, Iterable, Mapping
-from datetime import date
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager
+from datetime import date, datetime
 from itertools import accumulate
 from typing import Any, NamedTuple
 
 import asyncpg
 from pydantic import BaseModel, Json
 
+from building import build
 from effects import Effects
 from errors import GameDataUnavailable
 from store import Store
@@ -171,19 +173,25 @@ class Game:
     def __init__(self, store: Store) -> None:
         self._store = store
         self._names: dict[int, GameName] = {}
-        self._names_from: object = None
+        self._names_from: datetime | None = None
 
     async def names(self) -> dict[int, GameName]:
         """Nomes de todos os itens, sem os registros internos. O mesmo objeto, enquanto a importação for a mesma."""
 
-        async def query(connection: asyncpg.Connection) -> dict[int, GameName]:
-            imported_at = await connection.fetchval("SELECT imported_at FROM game_import")
-            if imported_at != self._names_from:
-                self._names = _unpack_names(await connection.fetchval("SELECT names FROM game_import"))
-                self._names_from = imported_at
-            return self._names
+        async def query(connection: asyncpg.Connection) -> asyncpg.Record:
+            return await connection.fetchrow(
+                "SELECT imported_at, CASE WHEN imported_at IS DISTINCT FROM $1 THEN names END AS names "
+                "FROM game_import",
+                self._names_from,
+            )
 
-        return await self._read(query, NAMES_TIMEOUT_SECONDS)
+        imported_at, packed = await self._read(query, NAMES_TIMEOUT_SECONDS)
+        if imported_at != self._names_from:
+            # Fora do laço, que travaria, e da leitura, para não gastar o prazo nem a conexão dela.
+            with _failures():
+                self._names = await build(_unpack_names, packed)
+            self._names_from = imported_at
+        return self._names
 
     async def patch(self) -> date:
         async def query(connection: asyncpg.Connection) -> date:
@@ -307,12 +315,18 @@ class Game:
                     raise LookupError
                 return await query(connection)
 
-        try:
+        with _failures():
             return await self._store.run(checked, timeout)
-        except (OSError, LookupError, ValueError, TypeError, EOFError, TimeoutError, zlib.error,
-                asyncpg.PostgresError, asyncpg.InterfaceError) as exc:
-            # O texto do erro pode trazer partes da URL: só o tipo segue para o log.
-            raise GameDataUnavailable from RuntimeError(type(exc).__name__)
+
+
+@contextmanager
+def _failures() -> Iterator[None]:
+    try:
+        yield
+    except (OSError, LookupError, ValueError, TypeError, EOFError, TimeoutError, zlib.error,
+            asyncpg.PostgresError, asyncpg.InterfaceError) as exc:
+        # O texto do erro pode trazer partes da URL: só o tipo segue para o log.
+        raise GameDataUnavailable from RuntimeError(type(exc).__name__)
 
 
 def image_version(image_hash: str) -> str:

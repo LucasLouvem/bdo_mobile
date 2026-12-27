@@ -388,7 +388,7 @@ Os preços ficam em memória por 60 segundos, até 1.000 itens. Um preço vencid
 
 Consultas simultâneas ao mesmo preço fazem uma só chamada à Arsha e recebem o mesmo resultado, inclusive a falha.
 
-Cada instância da API tem o próprio cache em memória. Na Vercel, a primeira busca de uma instância nova é mais lenta.
+Cada instância da API tem o próprio cache em memória. Na Vercel, a primeira busca de uma instância nova é mais lenta. O trabalho pesado dessa carga roda em outra thread (`building.py`), para não travar as outras consultas nem gastar o prazo delas no banco.
 
 #### No banco
 
@@ -434,6 +434,7 @@ As respostas GET dizem por quanto tempo podem ser repetidas. `Vercel-CDN-Cache-C
 - `main.get_http_client` é uma dependência do FastAPI: substitua-a em `app.dependency_overrides` por um `httpx.AsyncClient` com `MockTransport` para simular a Arsha.
 - `store.now` é o relógio da validade e da retenção no banco. `cache.monotonic`, `listing.monotonic` e `catalog.monotonic` são os da memória.
 - `main.catalog` guarda o cache da busca. A carga dele usa a mesma dependência de cliente HTTP. `main.prices` guarda o de preços. `main.game` lê os dados do jogo; `tests/offline.py` traz um substituto em memória, com exemplos inventados.
+- `tests/test_first_access.py` segura cada etapa pesada da carga e exige que as outras consultas respondam enquanto isso.
 - `tests/test_sleeping_database.py` põe entre a API e o `bdo_test` um intermediário que atrasa, prende ou recusa as conexões.
 - Duas suítes não usam o `bdo_test` ao mesmo tempo: a segunda espera a primeira terminar.
 - `arsha.TIMEOUT_SECONDS`, `catalog.SHEET_WAIT_SECONDS`, `catalog.SEARCH_WAIT_SECONDS`, `catalog.TTL_SECONDS`, `catalog.PARTIAL_TTL_SECONDS` e `catalog.ERROR_TTL_SECONDS` são lidos a cada chamada e podem ser reduzidos.

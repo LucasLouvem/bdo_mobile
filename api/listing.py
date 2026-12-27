@@ -9,6 +9,7 @@ import httpx
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from arsha import ArshaListing, fetch_listing
+from building import build
 from errors import ApiError, InvalidCategory
 from names import SearchItem, market_icon_url, normalize
 from store import Store
@@ -95,6 +96,8 @@ CATEGORIES = [
 _VALID = {(c.key, sub) for c in CATEGORIES for sub in (None, *(f.key for f in c.subs))}
 
 type _Listing = dict[int, ArshaListing]
+# Os itens de cada categoria e subcategoria.
+type _Views = dict[tuple[str, str | None], list[SearchItem]]
 _listing = TypeAdapter(dict[int, ArshaListing])
 
 
@@ -147,8 +150,9 @@ class Listing:
     def __init__(self, store: Store) -> None:
         self._pt = _Source(store, "pt")
         self._en = _Source(store, "en")
-        self._views: dict[tuple[str, str | None], list[SearchItem]] = {}
+        self._views: _Views = {}
         self._built_from: tuple[_Listing, _Listing] | None = None
+        self._building = asyncio.Lock()
 
     async def items(self, client: httpx.AsyncClient, lang: str) -> _Listing:
         """A lista em um idioma. O mesmo objeto, enquanto ela não se atualiza."""
@@ -172,15 +176,20 @@ class Listing:
         # Um idioma basta para mostrar a lista.
         pt = {} if isinstance(pt, ApiError) else pt
         en = {} if isinstance(en, ApiError) else en
-        built = self._built_from
-        if not built or built[0] is not pt or built[1] is not en:
-            self._views = _build_views(pt, en)
-            self._built_from = (pt, en)
-        items = self._views.get((category, sub), [])
+        items = (await self._views_from(pt, en)).get((category, sub), [])
         return Page(total=len(items), items=items[offset : offset + PAGE_SIZE]), complete
 
+    async def _views_from(self, pt: _Listing, en: _Listing) -> _Views:
+        # Consultas simultâneas dividem a mesma montagem.
+        async with self._building:
+            built = self._built_from
+            if not built or built[0] is not pt or built[1] is not en:
+                self._views = await build(_build_views, pt, en)
+                self._built_from = (pt, en)
+            return self._views
 
-def _build_views(pt: _Listing, en: _Listing) -> dict[tuple[str, str | None], list[SearchItem]]:
+
+def _build_views(pt: _Listing, en: _Listing) -> _Views:
     """Cada filtro com os seus itens, dos mais vendidos aos menos vendidos."""
     groups: defaultdict[tuple[str, str] | int, list[int]] = defaultdict(list)
     names: dict[int, tuple[str, str]] = {}
