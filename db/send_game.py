@@ -115,9 +115,11 @@ async def fingerprint(connection: asyncpg.Connection, table: str) -> str | None:
 
 
 async def send(send_it: bool, allow_older: bool, allow_drop: bool) -> None:
+    # Os dois endereços são conferidos antes de abrir qualquer conexão.
+    source_url, destination_url = local_url(os.environ.get("MIGRATION_DATABASE_URL")), target_url()
     async with (
-        connect(local_url(os.environ.get("MIGRATION_DATABASE_URL"))) as source,
-        connect(target_url()) as target,
+        connect(source_url) as source,
+        connect(destination_url) as target,
         # O mesmo retrato da origem do começo ao fim, mesmo que alguém importe no meio.
         source.transaction(isolation="repeatable_read", readonly=True),
     ):

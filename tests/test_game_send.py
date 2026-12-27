@@ -10,11 +10,12 @@ from database import ROOT, URL, migrate, recreate, sql
 from offline import Sources, start_app
 from test_game_import import TABLES, CommandCase, item, recipe
 
-SOURCE = f"{URL}?search_path=origem"
 IMAGE = b"RIFF\x04\x00\x00\x00WEBP"
 DATA = TABLES[:-2]
 SENT = "24/12/2026"
 CLOSED = "postgresql://u:s3nha@127.0.0.1:1/x"
+# Sem o banco de teste, as recusas precisam só de um endereço local.
+SOURCE = f"{URL}?search_path=origem" if URL else CLOSED
 REMOTE = "postgresql://u:s3nha@db.example.com/bdo"
 
 
