@@ -7,6 +7,7 @@ from typing import Annotated
 import httpx
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
+from building import build
 from errors import (
     ItemNotTraded,
     UpstreamInvalidResponse,
@@ -92,7 +93,10 @@ async def fetch_item(client: httpx.AsyncClient, item_id: int) -> MarketItem:
 
 async def fetch_listing(client: httpx.AsyncClient, lang: str) -> dict[int, ArshaListing]:
     """Todos os itens do mercado em um idioma, sem os que não têm nome nele."""
-    content = await fetch(client, f"{ARSHA_URL}/market", {"lang": lang})
+    return await build(_read_listing, await fetch(client, f"{ARSHA_URL}/market", {"lang": lang}))
+
+
+def _read_listing(content: bytes) -> dict[int, ArshaListing]:
     try:
         items = _listing.validate_json(content)
     except ValidationError as exc:

@@ -11,6 +11,7 @@ from time import monotonic
 import httpx
 
 from arsha import ArshaListing
+from building import build
 from errors import ApiError, GameDataUnavailable, UpstreamTimeout
 from game import Game, GameName
 from listing import Listing
@@ -68,7 +69,7 @@ class Entry:
     category: str | None
     tradable: bool
     # IDs do grupo de mesmo nome, começando pelo principal. Inclui este item.
-    group: tuple[int, ...] = ()
+    group: tuple[int, ...]
 
 
 class Catalog:
@@ -96,17 +97,8 @@ class Catalog:
         if not needle:
             return [], False
         entries, error = await self._load()
-        ranks: dict[int, int] = {}
-        for entry in entries.values():
-            rank = _rank(entry.terms, needle)
-            if rank is not None:
-                # O grupo aparece se qualquer registro dele combinar.
-                principal = entry.group[0]
-                ranks[principal] = min(rank, ranks.get(principal, rank))
-        matches = sorted(
-            (entries[item_id] for item_id in ranks),
-            key=lambda entry: (ranks[entry.item.id], entry.keys, entry.item.id),
-        )
+        # São 66 mil itens: no laço, travaria as outras consultas.
+        matches = await asyncio.to_thread(_matches, entries, needle)
         # Só com o mercado, a busca ainda responde: o aviso diz que podem faltar itens.
         if not matches and error and not (entries and isinstance(error, GameDataUnavailable)):
             raise error.with_traceback(None)
@@ -174,7 +166,8 @@ class Catalog:
             # As fontes devolvem o mesmo objeto enquanto nada muda.
             if [id(source) for source in sources] != [id(source) for source in self._built_from]:
                 pt, en, game = sources
-                self._entries = _build_entries(pt or {}, en or {}, game or {})
+                # Fora do laço, que travaria. O catálogo anterior vale até o novo estar inteiro.
+                self._entries = await build(_build_entries, pt or {}, en or {}, game or {})
                 self._built_from = tuple(sources)
             self._error = errors[0] if errors else None
         elif not self._entries:
@@ -205,9 +198,11 @@ def _build_entries(
         traded = pt or en
         name_en = en.name if en else None
         names = [source.name for source in (pt, played, en) if source and source.name]
-        name = normalize(names[0])
+        # As fontes quase sempre repetem o nome.
+        plain = {text: normalize(text) for text in names}
+        name = plain[names[0]]
         if name_en:
-            english[name].add(normalize(name_en))
+            english[name].add(plain[name_en])
         entries[item_id] = Entry(
             SearchItem(
                 id=item_id,
@@ -216,11 +211,12 @@ def _build_entries(
                 iconUrl=market_icon_url(item_id) if traded else played and played.iconUrl,
             ),
             name_en,
-            (name, normalize(name_en or "")),
-            frozenset(map(normalize, names)),
+            (name, plain[name_en] if name_en else ""),
+            frozenset(plain.values()),
             (_CATEGORIES.get(traded.mainCategory) if traded else None)
             or (played and played.category),
             bool(traded),
+            (item_id,),
         )
 
     groups: defaultdict[tuple[str, str], list[int]] = defaultdict(list)
@@ -230,6 +226,8 @@ def _build_entries(
         # Sem o nome em inglês, só dá para juntar quando não há dúvida sobre qual seria.
         groups[name, name_en or (next(iter(known)) if len(known) == 1 else "")].append(item_id)
     for ids in groups.values():
+        if len(ids) == 1:
+            continue
         group = tuple(sorted(ids, key=lambda item_id: _principal_order(entries[item_id])))
         for item_id in group:
             entry = entries[item_id]
@@ -244,6 +242,21 @@ def _build_entries(
 def _principal_order(entry: Entry) -> tuple[bool, bool, int]:
     """O principal é o negociável, depois o que tem categoria, depois o de menor ID."""
     return (not entry.tradable, entry.category is None, entry.item.id)
+
+
+def _matches(entries: dict[int, Entry], needle: str) -> list[Entry]:
+    """O principal de cada grupo que combina, na ordem de exibição."""
+    ranks: dict[int, int] = {}
+    for entry in entries.values():
+        rank = _rank(entry.terms, needle)
+        if rank is not None:
+            # O grupo aparece se qualquer registro dele combinar.
+            principal = entry.group[0]
+            ranks[principal] = min(rank, ranks.get(principal, rank))
+    return sorted(
+        (entries[item_id] for item_id in ranks),
+        key=lambda entry: (ranks[entry.item.id], entry.keys, entry.item.id),
+    )
 
 
 def _rank(terms: frozenset[str], needle: str) -> int | None:

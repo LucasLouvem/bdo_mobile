@@ -1,11 +1,15 @@
 """Nome e ícone de um item, comuns à busca e às categorias."""
 
+import re
 import unicodedata
 
 from pydantic import BaseModel
 
 # O mercado só publica ícones de itens negociáveis.
 _MARKET_ICON_URL = "https://s1.pearlcdn.com/NAEU/TradeMarket/Common/img/BDO/item"
+
+# Os acentos comuns. U+034F, no meio deles, não é um.
+_ACCENTS = re.compile("[\u0300-\u034e\u0350-\u036f]+")
 
 
 class SearchItem(BaseModel):
@@ -20,7 +24,10 @@ class SearchItem(BaseModel):
 def normalize(text: str) -> str:
     """Ignora acentos, caixa, espaços extras e o apóstrofo curvo dos celulares."""
     decomposed = unicodedata.normalize("NFKD", text.replace("\u2019", "'"))
-    plain = "".join(char for char in decomposed if not unicodedata.combining(char))
+    plain = _ACCENTS.sub("", decomposed)
+    # Olhar letra por letra é lento, e quase nenhum nome precisa.
+    if not plain.isascii():
+        plain = "".join(char for char in plain if not unicodedata.combining(char))
     return " ".join(plain.casefold().split())
 
 

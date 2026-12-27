@@ -82,7 +82,8 @@ class Store:
     async def write(self, source: str, resource: str, content: str, opened: bool = True) -> None:
         """Guarda e aproveita para apagar um lote do que não é aberto há muito tempo."""
         moment = _moment()
-        packed = gzip.compress(content.encode())
+        # O nível máximo levaria o triplo do tempo para guardar 3% a menos.
+        packed = gzip.compress(content.encode(), compresslevel=6)
 
         async def query(pool: asyncpg.Pool) -> None:
             await pool.execute(
